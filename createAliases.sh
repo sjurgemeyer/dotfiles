@@ -67,3 +67,7 @@ done
 # lsd
 sudo rm -Rf ~/.config/lsd
 sudo ln -s ~/projects/dotfiles/.config/lsd ~/.config/lsd
+
+# rex
+rm -Rf ~/.config/rex
+ln -s ~/projects/dotfiles/.config/rex ~/.config/rex
