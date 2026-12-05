@@ -4,7 +4,8 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 
 brew bundle
 $(brew --prefix)/opt/fzf/install
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/robbyrussell/oh-my-zsh/master/tools/install.sh)"
+# fzf-tab: fzf-powered zsh tab completion (not packaged in Homebrew)
+git clone --depth 1 https://github.com/Aloxaf/fzf-tab ~/.zsh/fzf-tab
 navi repo add https://github.com/denisidoro/cheats
 navi repo add https://github.com/sjurgemeyer/cheats
 

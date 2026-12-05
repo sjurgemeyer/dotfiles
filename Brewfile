@@ -90,6 +90,10 @@ brew "tree-sitter-cli"
 brew "weasyprint"
 # Shell extension to navigate your filesystem faster
 brew "zoxide"
+# Fish shell like fast/unobtrusive autosuggestions for zsh
+brew "zsh-autosuggestions"
+# Fish shell like syntax highlighting for zsh
+brew "zsh-syntax-highlighting"
 # Software to interact with Atlassian Cloud from the terminal
 brew "atlassian/acli/acli"
 # Password manager that keeps all passwords secure behind one password

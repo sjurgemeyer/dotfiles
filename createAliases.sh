@@ -34,8 +34,6 @@ sudo ln -s ~/projects/dotfiles/.jshintrc ~/.jshintrc
 #ZSH
 rm -Rf ~/.zshrc
 sudo ln -s ~/projects/dotfiles/.zshrc ~/.zshrc
-rm -Rf ~/.oh-my-zsh/themes/shaun.zsh-theme
-sudo ln -s ~/projects/dotfiles/.oh-my-zsh/themes/shaun.zsh-theme ~/.oh-my-zsh/themes/shaun.zsh-theme
 
 #Bash / Flyline
 rm -Rf ~/.bashrc
@@ -60,6 +58,11 @@ sudo rm -Rf ~/.claude/settings.json
 sudo ln -s ~/projects/dotfiles/claude/settings.json ~/.claude/settings.json
 sudo rm -Rf ~/.claude/CLAUDE.md
 sudo ln -s ~/projects/dotfiles/claude/CLAUDE.md ~/.claude/CLAUDE.md
+mkdir -p ~/.claude/hooks
+for hook in ~/projects/dotfiles/claude/hooks/*; do
+  rm -Rf ~/.claude/hooks/"$(basename "$hook")"
+  ln -s "$hook" ~/.claude/hooks/"$(basename "$hook")"
+done
 
 # lsd
 sudo rm -Rf ~/.config/lsd

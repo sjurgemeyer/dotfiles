@@ -18,7 +18,7 @@
 #                      container root), in which case it defaults to that
 #                      worktree's branch instead; declining that prompt offers
 #                      to create from "main" instead. After landing, activates
-#                      the worktree's .venv and .env, and (inside kitty) opens
+#                      the worktree's .venv and .env, and (inside Rex or kitty) opens
 #                      the three-pane "Code" tab (nvim / claude / terminal).
 #                      --model <m> and --permission-mode <p> are passed through
 #                      to the claude pane; permission-mode defaults to "auto".
@@ -42,9 +42,9 @@
 #                      mismatched worktree is skipped and reported unless
 #                      --force is given too.
 #   wt pr              Check gh for a PR on the current branch and update the
-#                      current kitty tab's title to reflect it.
+#                      current tab's title to reflect it.
 #
-# Knobs:  WT_NO_CODE=1        don't open the kitty Code tab
+# Knobs:  WT_NO_CODE=1        don't open the Code tab
 #         WT_AUTO_ACTIVATE=0  don't auto-activate .venv/.env in new worktree shells
 #         WT_LIST_NO_PR=1     skip the gh lookup in `wt list` (offline / faster)
 
@@ -311,14 +311,90 @@ _wt_activate() {
   return 0
 }
 
-# Open the kitty three-pane "Code" tab for the current worktree. No-op unless
-# we're inside kitty and it's enabled. If a Code tab for this worktree already
-# exists, focus it instead of stacking a duplicate. $1/$2, if set, are the model
-# and permission-mode to pass through to the claude pane (new-coding-tab.sh
-# defaults the permission mode to "auto" when none is forwarded).
+# Run the Rex CLI that belongs to the Rex terminal we're in.
+_wt_rex() {
+  if [ -n "$REX_BIN_DIR" ] && [ -x "$REX_BIN_DIR/rex" ]; then
+    "$REX_BIN_DIR/rex" "$@"
+  else
+    command rex "$@"
+  fi
+}
+
+# Print the ID of the Rex window (tab) titled "Code: <proj>" or
+# "PR #N...: <proj>", if one exists in the current session.
+_wt_rex_find_code_tab() {
+  _wt_rex session inspect "$REX_BLOCK" --json 2>/dev/null | jq -r --arg p "$1" '
+    .windows[]
+    | select((.label // "") | capture("^(Code|PR #[0-9]+[^:]*): (?<rest>.*)$")?
+             | .rest | (. == $p or startswith($p + " ")))
+    | .window_id' 2>/dev/null | head -1
+}
+
+# Print "<window_id> <block_count>" for the Rex window holding $REX_BLOCK.
+_wt_rex_current_tab() {
+  _wt_rex session inspect "$REX_BLOCK" --json 2>/dev/null | jq -r --arg b "$REX_BLOCK" '
+    [.windows[] | select([.layers[].blocks[].block_id] | index($b))][0]
+    | if . == null then empty
+      else "\(.window_id) \([.layers[].blocks[]] | length)" end' 2>/dev/null
+}
+
+# Rex version of the three-pane "Code" tab:
+#   +------------------+-----------+
+#   |       nvim       |  claude   |
+#   +------------------+-----------+
+#   |            terminal          |
+#   +------------------------------+
+# nvim and claude start through an interactive shell so .zshrc/.bashrc run
+# wt_autoactivate and they get the worktree's .venv and .env; the bottom pane is
+# a plain shell, which does the same on its own. Nothing from .env is passed via
+# --env, because Rex saves those values with the terminal.
+_wt_open_code_rex() {
+  local model="$1" permmode="${2:-auto}"
+  command -v jq >/dev/null 2>&1 || { printf 'wt: jq is required to open the Rex Code tab\n' >&2; return 0; }
+  local proj="${PWD##*/}" existing orig_tab="" orig_solo=0 info created nvim_block
+
+  existing=$(_wt_rex_find_code_tab "$proj")
+  if [ -n "$existing" ]; then
+    _wt_rex focus "$existing" >/dev/null
+    return 0
+  fi
+
+  # A tab holding only this shell was almost certainly opened just to type
+  # `wt`; close it once the Code tab exists rather than leave it behind.
+  info=$(_wt_rex_current_tab)
+  if [ -n "$info" ]; then
+    orig_tab="${info%% *}"
+    [ "${info##* }" = 1 ] && orig_solo=1
+  fi
+
+  local -a claude_cmd
+  claude_cmd=(claude --permission-mode "$permmode")
+  [ -n "$model" ] && claude_cmd+=(--model "$model")
+
+  created=$(_wt_rex window new "Code: $proj" -c "$PWD" --interactive --json -- nvim) || return 1
+  nvim_block=$(printf '%s' "$created" | jq -er '.block_ids[0]') || return 1
+  _wt_rex split -b "$nvim_block" --split=below --ratio 10 -c "$PWD" \
+    --label terminal --focus=false >/dev/null || return 1
+  _wt_rex split -b "$nvim_block" --split=right -c "$PWD" --interactive \
+    --label claude --focus=false -- "${claude_cmd[@]}" >/dev/null || return 1
+
+  if [ "$orig_solo" = 1 ]; then
+    _wt_rex window close "$orig_tab" >/dev/null 2>&1 || true
+  fi
+}
+
+# Open the three-pane "Code" tab for the current worktree, in Rex or kitty,
+# whichever terminal we're in. No-op elsewhere or when WT_NO_CODE=1. If a Code
+# tab for this worktree already exists, focus it instead of stacking a
+# duplicate. $1/$2, if set, are the model and permission-mode to pass through
+# to the claude pane; the permission mode defaults to "auto".
 _wt_open_code() {
   local model="$1" permmode="$2"
   [ "${WT_NO_CODE:-0}" = 0 ] || return 0
+  if [ -n "$REX_BLOCK" ]; then
+    _wt_open_code_rex "$model" "$permmode"
+    return $?
+  fi
   [ -n "$KITTY_WINDOW_ID" ] || return 0
   command -v kitty >/dev/null 2>&1 || return 0
   local dotfiles="${DOTFILES_DIR:-$HOME/projects/dotfiles}"
@@ -565,13 +641,27 @@ _wt_go() {
   _wt_open_code "$model" "$permmode"
 }
 
-# Check for a PR on the current branch and reflect it in the current kitty
+# Check for a PR on the current branch and reflect it in the current Rex or kitty
 # tab's title, replacing the "Code:" label with "PR #123:" (draft/merged
 # noted too), e.g. "PR #123: myproject". Resets to the bare "Code: <project>"
 # title when there's no open PR.
+_wt_set_tab_title() {
+  if [ -n "$REX_BLOCK" ]; then
+    local tab
+    tab=$(_wt_rex_current_tab) && [ -n "$tab" ] || return 1
+    _wt_rex window rename "${tab%% *}" "$1" >/dev/null
+  else
+    kitty @ set-tab-title "$1"
+  fi
+}
+
 _wt_pr_title() {
-  [ -n "$KITTY_WINDOW_ID" ] || { printf 'wt: not inside kitty\n' >&2; return 1; }
-  command -v kitty >/dev/null 2>&1 || { printf 'wt: kitty not found\n' >&2; return 1; }
+  if [ -z "$REX_BLOCK" ]; then
+    [ -n "$KITTY_WINDOW_ID" ] || { printf 'wt: not inside Rex or kitty\n' >&2; return 1; }
+    command -v kitty >/dev/null 2>&1 || { printf 'wt: kitty not found\n' >&2; return 1; }
+  else
+    command -v jq >/dev/null 2>&1 || { printf 'wt: jq not found\n' >&2; return 1; }
+  fi
   command -v gh >/dev/null 2>&1 || { printf 'wt: gh (GitHub CLI) not found\n' >&2; return 1; }
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
     || { printf 'wt: not inside a git repo\n' >&2; return 1; }
@@ -581,7 +671,7 @@ _wt_pr_title() {
 
   pr_json=$(gh pr view --json number,state,isDraft -q '[.number,.state,.isDraft]|@tsv' 2>/dev/null)
   if [ -z "$pr_json" ]; then
-    kitty @ set-tab-title "Code: $proj"
+    _wt_set_tab_title "Code: $proj"
     printf 'wt: no PR found for this branch; title reset\n'
     return 0
   fi
@@ -599,7 +689,7 @@ _wt_pr_title() {
       ;;
   esac
   title="$label: $proj"
-  kitty @ set-tab-title "$title"
+  _wt_set_tab_title "$title"
   printf 'wt: tab title -> %s\n' "$title"
 }
 
@@ -662,7 +752,7 @@ wt — git worktree helper (wraps wtm)
                      "main" — unless run from inside a worktree, in which
                      case that worktree's branch is offered first (declining
                      falls back to offering "main"). Activates .venv/.env and
-                     opens the kitty Code tab. --model <m> and
+                     opens the Code tab (Rex or kitty). --model <m> and
                      --permission-mode <p> pass through to the claude pane;
                      permission-mode defaults to "auto".
   wt list [--merged] Table of every worktree: directory, lock flag, branch,
@@ -678,7 +768,7 @@ wt — git worktree helper (wraps wtm)
                      force-deletes. --merged deletes every worktree whose PR
                      has merged, after showing them and confirming.
   wt pr              Check gh for a PR on the current branch and update the
-                     current kitty tab's title to reflect it, replacing the
+                     current tab's title to reflect it, replacing the
                      "Code:" label (e.g. "PR #123: myproject"), noting
                      draft/merged state. Resets to the bare title if there's
                      no PR.
