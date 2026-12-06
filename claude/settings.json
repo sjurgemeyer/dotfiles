@@ -361,7 +361,7 @@
     "cc-vox": {
       "source": {
         "source": "github",
-        "repo": "BestSithInEU/cc-vox"
+        "repo": "sjurgemeyer/cc-vox"
       }
     }
   },

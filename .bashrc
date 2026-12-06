@@ -59,7 +59,11 @@ alias serve='python -m SimpleHTTPServer'
 alias gs='git status'
 alias ga='git add'
 alias gaa='git add --all'
-export GITHUB_TOKEN=$(gh auth token)
+# Work account is the default for gh and for tools that read GITHUB_TOKEN.
+# env -u keeps an inherited GITHUB_TOKEN from masking the keyring lookup.
+export GITHUB_TOKEN=$(env -u GITHUB_TOKEN gh auth token -u sjurgemeyer_rba)
+# ghp — run gh as the personal account (GH_TOKEN overrides GITHUB_TOKEN)
+ghp() { GH_TOKEN=$(env -u GITHUB_TOKEN gh auth token -u sjurgemeyer) gh "$@"; }
 
 # bash completion (needed before flyline extends it)
 [ -f /opt/homebrew/etc/profile.d/bash_completion.sh ] && source /opt/homebrew/etc/profile.d/bash_completion.sh
