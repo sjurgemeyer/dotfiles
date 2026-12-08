@@ -77,12 +77,19 @@ These are faster, have saner defaults, and respect `.gitignore` out of the box. 
 
 ## Running commands inside Rex
 
-When `$REX_BLOCK` is set, this session runs in a Rex terminal. Any command I might
-want to watch or interact with runs in its own Rex tab, not in a split pane, the
-Bash tool, or a background process:
+When `$REX_BLOCK` is set, this session runs in a Rex terminal. Always run any command
+I might want to watch or interact with in its own Rex tab. Never run one in a split
+pane, the Bash tool, or a background process (`run_in_background`), even when it
+seems quick or you only need its output. That includes:
 
 - **dbt**, every subcommand (`dbt run`, `build`, `test`, `compile`, `ls`, …),
   including the `dbtf` alias and `uv run dbt`
+- **Snowflake CLI and warehouse queries**: `snow` (`snow sql`, `snow connection test`,
+  …), `snowsql`, and any script that connects to Snowflake. These can open an SSO
+  prompt and they spend warehouse credits, so I need to see them and be able to stop
+  them. Keep queries bounded (narrow time windows, no long `ACCOUNT_USAGE` scans). If a
+  query runs past a time limit I set, cancel it in Snowflake with
+  `system$cancel_query('<query_id>')`, not only by closing the tab.
 - test suites, builds, migrations, `make`, Gradle/Maven, Terraform, Airflow/astro
 - dev servers, watchers, `tail -f`, REPLs, and anything interactive
 

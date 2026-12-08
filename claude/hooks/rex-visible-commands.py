@@ -42,6 +42,8 @@ WATCHED = {
     "airflow": None,
     "astro": {"dev"},
     "flowrs": None,
+    "snow": None,
+    "snowsql": None,
 }
 
 # Wrappers whose following words are the real command.
