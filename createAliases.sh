@@ -63,6 +63,11 @@ for hook in ~/projects/dotfiles/claude/hooks/*; do
   rm -Rf ~/.claude/hooks/"$(basename "$hook")"
   ln -s "$hook" ~/.claude/hooks/"$(basename "$hook")"
 done
+mkdir -p ~/.claude/skills
+for skill in ~/projects/dotfiles/claude/skills/*; do
+  rm -Rf ~/.claude/skills/"$(basename "$skill")"
+  ln -s "$skill" ~/.claude/skills/"$(basename "$skill")"
+done
 
 # lsd
 sudo rm -Rf ~/.config/lsd
