@@ -15,3 +15,35 @@ rex.bind("ctrl+h", "pane.focus", { direction = "left" })
 rex.bind("ctrl+j", "pane.focus", { direction = "down" })
 rex.bind("ctrl+k", "pane.focus", { direction = "up" })
 rex.bind("ctrl+l", "pane.focus", { direction = "right" })
+
+-- Open Claude in a new tab. `target` is a name from claude_dirs or a path;
+-- a leading ~ is expanded. claude is given by full path because the tab's
+-- shell doesn't load .zshrc, which puts ~/.local/bin on PATH.
+local home = os.getenv("HOME")
+local claude_dirs = {
+  anvil = home .. "/projects/data-platform-anvil",
+  dot   = home .. "/projects/dotfiles",
+  notes = home .. "/Documents/Notes/_config",
+}
+
+rex.action{
+  name  = "cl",
+  title = "Open Claude In…",
+  args  = { target = "string" },
+  run   = function(ctx, args)
+    local dir = claude_dirs[args.target] or args.target:gsub("^~", home)
+    local _, err = rex.session.new_window{
+      window_label = "claude: " .. args.target,
+      layout = rex.layout.block{
+        flavor  = "com.superlogical.terminal.shell",
+        options = { cwd = dir, command = { home .. "/.local/bin/claude" } },
+      },
+    }
+    if err ~= nil then error(err, 0) end
+  end,
+}
+
+-- Cmd+O, then a letter: open Claude in a frequently used directory
+rex.bind("cmd+o>a", "cl", { target = "anvil" })
+rex.bind("cmd+o>d", "cl", { target = "dot" })
+rex.bind("cmd+o>n", "cl", { target = "notes" })

@@ -97,8 +97,6 @@ gpr() {
 ###################### Completion ###########################
 autoload -Uz compinit
 compinit
-# cl: open Claude in a directory or shortcut (sourced after compinit for its completion)
-[ -f $DOTFILES_DIR/cli/cl.sh ] && source $DOTFILES_DIR/cli/cl.sh
 # Cortex CLI completion (disable via /settings in cortex)
 [[ -s ~/.zsh/completions/cortex.zsh ]] && source ~/.zsh/completions/cortex.zsh
 # Fuzzy matching: case-insensitive, then partial-word, then substring
