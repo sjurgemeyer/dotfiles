@@ -1,0 +1,88 @@
+#!/bin/zsh
+# Lists the web links in a Rex terminal's screen and scrollback, newest first,
+# and opens the chosen ones in the default browser.
+#
+# Usage: rex-link-picker [--list] [BLOCK_ID]   (BLOCK_ID defaults to $REX_BLOCK;
+#        --list prints the links instead of opening the picker)
+#
+# Two sources are read:
+#   - the unwrapped text, for URLs printed as plain text
+#   - the raw VT stream, for OSC 8 hyperlink targets, which TUIs such as
+#     Claude Code attach to text that may not show the full URL
+#
+# Keys in the picker: enter opens, tab marks several, ctrl-y copies, esc quits.
+
+export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+
+rex_bin=${REX_BIN:-$(command -v rex)}
+[[ -z $rex_bin ]] && rex_bin="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+list_only=
+if [[ $1 == --list ]]; then list_only=1; shift; fi
+
+block=${1:-$REX_BLOCK}
+if [[ -z $block ]]; then
+  print -u2 "rex-link-picker: no block given and REX_BLOCK is unset"
+  exit 1
+fi
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+"$rex_bin" capture -b "$block" --unwrap > "$tmp/text" || exit 1
+"$rex_bin" capture -b "$block" --format=vt > "$tmp/vt" || exit 1
+
+links=$(perl -CSD -e '
+  my ($text_file, $vt_file) = @ARGV;
+  local $/;
+
+  open my $fh, "<", $text_file or die; my $text = <$fh>; close $fh;
+  open    $fh, "<", $vt_file   or die; my $vt   = <$fh>; close $fh;
+
+  my @found;
+
+  # Plain-text URLs. Stop at whitespace, quotes, brackets and box-drawing
+  # characters; skip any a TUI cut short with an ellipsis.
+  while ($text =~ m{(https?://[^\s"\x27`<>()\[\]{}\x{2500}-\x{257F}\x{2026}]+)(\x{2026})?}g) {
+    next if defined $2;
+    (my $u = $1) =~ s/[.,;:!?*_]+$//;
+    push @found, $u if length($u) > 10;
+  }
+
+  my @plain = @found; @found = ();
+
+  # OSC 8 targets: ESC ] 8 ; params ; URI terminated by BEL or ESC \.
+  while ($vt =~ m{\e\]8;[^;\e\a]*;(https?://[^\e\a]+)(?:\a|\e\\)}g) {
+    push @found, $1;
+  }
+
+  # Newest first, without duplicates. Plain-text links come before OSC 8
+  # ones, since the two captures have no shared ordering.
+  my (%seen, @out);
+  for my $u (reverse(@plain), reverse(@found)) { push @out, $u unless $seen{$u}++ }
+  # Drop links that are the start of a longer one: a TUI clipped them.
+  my @full = grep { my $u = $_; !grep { $_ ne $u && index($_, $u) == 0 } @out } @out;
+  print "$_\n" for @full;
+' "$tmp/text" "$tmp/vt")
+
+if [[ -n $list_only ]]; then
+  [[ -n $links ]] && print -r -- "$links"
+  exit 0
+fi
+
+if [[ -z $links ]]; then
+  print "No links found in this pane."
+  sleep 1.5
+  exit 0
+fi
+
+chosen=$(print -r -- "$links" | fzf --multi --no-sort --reverse \
+  --prompt='open link> ' \
+  --header='enter: open · tab: mark · ctrl-y: copy · esc: cancel' \
+  --bind='ctrl-y:execute-silent(printf "%s\n" {+} | pbcopy)+abort')
+
+[[ -z $chosen ]] && exit 0
+
+print -r -- "$chosen" | while IFS= read -r url; do
+  /usr/bin/open "$url"
+done

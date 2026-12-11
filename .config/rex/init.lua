@@ -43,6 +43,30 @@ rex.action{
   end,
 }
 
+-- Pick a web link from the focused pane's screen and scrollback and open it
+-- in the default browser. The picker runs in a floating layer over the
+-- current window and closes when it exits.
+rex.action{
+  name  = "open_link",
+  title = "Open Link From Pane…",
+  run   = function(ctx)
+    local _, err = rex.session.new_layer{
+      bounds = { 0.15, 0.15, 0.7, 0.6 },
+      focus  = true,
+      layout = rex.layout.block{
+        flavor  = "com.superlogical.terminal.shell",
+        options = {
+          shell   = "none",
+          command = { home .. "/projects/dotfiles/cli/rex-link-picker", ctx.block_id },
+        },
+      },
+    }
+    if err ~= nil then error(err, 0) end
+  end,
+}
+
+rex.bind("shift+cmd+o", "open_link")
+
 -- Cmd+O, then a letter: open Claude in a frequently used directory
 rex.bind("cmd+o>a", "cl", { target = "anvil" })
 rex.bind("cmd+o>d", "cl", { target = "dot" })
