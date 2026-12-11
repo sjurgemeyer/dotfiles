@@ -45,14 +45,28 @@ fid() {
 source <(fzf --zsh)
 #end fzf functions
 
-export GITHUB_PACKAGE_TOKEN="{{ op://Private/github-package-token/credential }}"
-
-export TABLEAU_PAT="{{ op://Private/tableau-pat-dev/credential }}"
 export TABLEAU_SERVICE_ACCOUNT=SA_DE_SNF_TABLEAU_UAT
-
 export ATLASSIAN_EMAIL="sjurgemeyer@ritchiebros.com"
 export CONFLUENCE_BASE="https://ritchiebros.atlassian.net"
-export ATLASSIAN_API_TOKEN="{{ op://Private/atlassian-api-token/credential }}"
+
+# 1Password secrets. Each `op read` is a round trip to the 1Password app, so
+# zsh-defer runs them one at a time after the first prompt, while the shell is
+# idle. Without zsh-defer they load inline.
+_op_secret() { export "$1=$(op read "$2")"; }
+_op_secrets=(
+  GITHUB_PACKAGE_TOKEN 'op://Private/github-package-token/credential'
+  TABLEAU_PAT          'op://Private/tableau-pat-dev/credential'
+  ATLASSIAN_API_TOKEN  'op://Private/atlassian-api-token/credential'
+)
+[ -f ~/.zsh/zsh-defer/zsh-defer.plugin.zsh ] && source ~/.zsh/zsh-defer/zsh-defer.plugin.zsh
+for _name _ref in "${_op_secrets[@]}"; do
+  if (( $+functions[zsh-defer] )); then
+    zsh-defer _op_secret "$_name" "$_ref"
+  else
+    _op_secret "$_name" "$_ref"
+  fi
+done
+unset _name _ref _op_secrets
 
 source $DOTFILES_DIR/cli/json.sh
 source $DOTFILES_DIR/cli/prreview.sh
@@ -83,6 +97,8 @@ gpr() {
 ###################### Completion ###########################
 autoload -Uz compinit
 compinit
+# cl: open Claude in a directory or shortcut (sourced after compinit for its completion)
+[ -f $DOTFILES_DIR/cli/cl.sh ] && source $DOTFILES_DIR/cli/cl.sh
 # Cortex CLI completion (disable via /settings in cortex)
 [[ -s ~/.zsh/completions/cortex.zsh ]] && source ~/.zsh/completions/cortex.zsh
 # Fuzzy matching: case-insensitive, then partial-word, then substring
@@ -97,8 +113,6 @@ zstyle ':fzf-tab:complete:cd:*' fzf-preview 'lsd -1 --color=always $realpath'
 alias dot='cd $DOTFILES_DIR'
 alias tobash='exec bash'
 alias mkdir='mkdir -p' #create intermediate directories
-# cl: open Claude in a directory or shortcut (sourced after compinit for its completion)
-[ -f $DOTFILES_DIR/cli/cl.sh ] && source $DOTFILES_DIR/cli/cl.sh
 # mkdir and cd
 mkcd () { mkdir -p "$@" && cd "$@"; }
 

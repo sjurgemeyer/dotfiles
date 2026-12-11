@@ -346,12 +346,6 @@
         "repo": "anthropics/claude-plugins-official"
       }
     },
-    "context-mode": {
-      "source": {
-        "source": "github",
-        "repo": "mksglu/context-mode"
-      }
-    },
     "edpl-skills": {
       "source": {
         "source": "directory",

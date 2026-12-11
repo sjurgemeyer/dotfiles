@@ -22,6 +22,12 @@
 #                      the three-pane "Code" tab (nvim / claude / terminal).
 #                      --model <m> and --permission-mode <p> are passed through
 #                      to the claude pane; permission-mode defaults to "auto".
+#   wt build <ticket> [base] [--model <m>] [--permission-mode <p>]
+#                      `wt <ticket>`, plus: nvim opens the ticket's plan (the
+#                      first match for plans/<ticket>* in the worktree, else in
+#                      the worktree wt was run from) and claude's input box is
+#                      prefilled, not submitted, with "Implement the plan at
+#                      <plan path>". Both need Rex.
 #   wt list [--merged] Table of every worktree: directory, lock flag, checked-out
 #                      branch, last commit date, the branch's PR if GitHub has
 #                      one (green open, gray draft, purple merged or closed),
@@ -338,6 +344,24 @@ _wt_rex_current_tab() {
       else "\(.window_id) \([.layers[].blocks[]] | length)" end' 2>/dev/null
 }
 
+# Type $2 into the claude session in Rex block $1 once its input box is ready,
+# without pressing Enter. Claude's empty input line is a bare "❯"; the
+# trust-folder dialog also uses "❯" but follows it with a menu item, so it
+# doesn't match and the text waits until that dialog is answered. Gives up
+# after about two minutes.
+_wt_rex_prefill() {
+  local block="$1" text="$2" i=0
+  while [ "$i" -lt 240 ]; do
+    if _wt_rex capture -b "$block" --trim 2>/dev/null | grep -q '^❯[[:space:]]*$'; then
+      _wt_rex send -b "$block" "$text"
+      return $?
+    fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  return 1
+}
+
 # Rex version of the three-pane "Code" tab:
 #   +------------------+-----------+
 #   |       nvim       |  claude   |
@@ -348,10 +372,12 @@ _wt_rex_current_tab() {
 # wt_autoactivate and they get the worktree's .venv and .env; the bottom pane is
 # a plain shell, which does the same on its own. Nothing from .env is passed via
 # --env, because Rex saves those values with the terminal.
+# $3, if set, is a file for nvim to open; $4, if set, is text typed into
+# claude's input box once it's ready, without pressing Enter.
 _wt_open_code_rex() {
-  local model="$1" permmode="${2:-auto}"
+  local model="$1" permmode="${2:-auto}" file="$3" prompt="$4"
   command -v jq >/dev/null 2>&1 || { printf 'wt: jq is required to open the Rex Code tab\n' >&2; return 0; }
-  local proj="${PWD##*/}" existing orig_tab="" orig_solo=0 info created nvim_block
+  local proj="${PWD##*/}" existing orig_tab="" orig_solo=0 info created nvim_block claude_block
 
   existing=$(_wt_rex_find_code_tab "$proj")
   if [ -n "$existing" ]; then
@@ -371,12 +397,27 @@ _wt_open_code_rex() {
   claude_cmd=(claude --permission-mode "$permmode")
   [ -n "$model" ] && claude_cmd+=(--model "$model")
 
-  created=$(_wt_rex window new "Code: $proj" -c "$PWD" --interactive --json -- nvim) || return 1
+  local -a nvim_cmd
+  nvim_cmd=(nvim)
+  [ -n "$file" ] && nvim_cmd+=("$file")
+
+  created=$(_wt_rex window new "Code: $proj" -c "$PWD" --interactive --json -- "${nvim_cmd[@]}") || return 1
   nvim_block=$(printf '%s' "$created" | jq -er '.block_ids[0]') || return 1
   _wt_rex split -b "$nvim_block" --split=below --ratio 10 -c "$PWD" \
     --label terminal --focus=false >/dev/null || return 1
-  _wt_rex split -b "$nvim_block" --split=right -c "$PWD" --interactive \
-    --label claude --focus=false -- "${claude_cmd[@]}" >/dev/null || return 1
+  created=$(_wt_rex split -b "$nvim_block" --split=right -c "$PWD" --interactive \
+    --label claude --focus=false --json -- "${claude_cmd[@]}") || return 1
+
+  if [ -n "$prompt" ]; then
+    claude_block=$(printf '%s' "$created" | jq -r '.block_ids[0] // .block_id // empty' 2>/dev/null)
+    if [ -n "$claude_block" ]; then
+      # Subshell-within-subshell detaches the poller from job control in both
+      # bash and zsh, so wt returns at once with no "[1] 1234" notice.
+      ( _wt_rex_prefill "$claude_block" "$prompt" >/dev/null 2>&1 & )
+    else
+      printf 'wt: could not find the claude pane to prefill its prompt\n' >&2
+    fi
+  fi
 
   if [ "$orig_solo" = 1 ]; then
     _wt_rex window close "$orig_tab" >/dev/null 2>&1 || true
@@ -387,13 +428,18 @@ _wt_open_code_rex() {
 # whichever terminal we're in. No-op elsewhere or when WT_NO_CODE=1. If a Code
 # tab for this worktree already exists, focus it instead of stacking a
 # duplicate. $1/$2, if set, are the model and permission-mode to pass through
-# to the claude pane; the permission mode defaults to "auto".
+# to the claude pane; the permission mode defaults to "auto". $3 is a file for
+# nvim to open and $4 is text to leave in claude's input box, unsubmitted; both
+# are Rex-only.
 _wt_open_code() {
-  local model="$1" permmode="$2"
+  local model="$1" permmode="$2" file="$3" prompt="$4"
   [ "${WT_NO_CODE:-0}" = 0 ] || return 0
   if [ -n "$REX_BLOCK" ]; then
-    _wt_open_code_rex "$model" "$permmode"
+    _wt_open_code_rex "$model" "$permmode" "$file" "$prompt"
     return $?
+  fi
+  if [ -n "$file$prompt" ] && [ -n "$KITTY_WINDOW_ID" ]; then
+    printf 'wt: opening the plan and prefilling claude are Rex-only; plan is %s\n' "$file" >&2
   fi
   [ -n "$KITTY_WINDOW_ID" ] || return 0
   command -v kitty >/dev/null 2>&1 || return 0
@@ -544,14 +590,54 @@ EOF
   return $rc
 }
 
+# Print the plan for Jira ticket $1: the first entry matching plans/<ticket>*
+# in the current worktree, as a relative path, else in worktree $2 (where `wt`
+# was run from, so a plan that isn't committed to the base yet is still found),
+# as an absolute path. Returns 1 if neither has one.
+_wt_find_plan() {
+  local ticket="$1" fallback="$2" dir p
+  # zsh aborts on a glob with no matches unless null_glob is set.
+  [ -n "$ZSH_VERSION" ] && setopt local_options null_glob
+  for dir in "$PWD" "$fallback"; do
+    [ -n "$dir" ] && [ -d "$dir/plans" ] || continue
+    for p in "$dir/plans/$ticket"*; do
+      [ -e "$p" ] || continue
+      if [ "$dir" = "$PWD" ]; then printf '%s\n' "${p#$PWD/}"; else printf '%s\n' "$p"; fi
+      return 0
+    done
+  done
+  return 1
+}
+
+# Land in the current worktree and open its Code tab. With a ticket in $3, nvim
+# opens that ticket's plan and claude's input box is prefilled with a request to
+# implement it. $4 is the worktree `wt` was run from, for the plan lookup.
+_wt_land() {
+  local model="$1" permmode="$2" ticket="$3" origin="$4" plan="" prompt=""
+  _wt_activate
+  if [ -n "$ticket" ]; then
+    if plan=$(_wt_find_plan "$ticket" "$origin"); then
+      prompt="Implement the plan at $plan"
+    else
+      printf 'wt: no plan matching plans/%s* found\n' "$ticket" >&2
+    fi
+  fi
+  _wt_open_code "$model" "$permmode" "$plan" "$prompt"
+}
+
 # Navigate to (creating/checking out as needed) a worktree.
 # Usage: _wt_go <name> [base] [--model <model>] [--permission-mode <mode>]
+#               [--plan <ticket>]
 # (flags may appear anywhere)
 _wt_go() {
   local name="" base="" model="" permmode="" container target reply found rc
-  local base_explicit=0 cur_branch prompt_base offer_main_fallback
+  local base_explicit=0 cur_branch prompt_base offer_main_fallback ticket="" origin
+  origin=$(git rev-parse --show-toplevel 2>/dev/null)
   while [ $# -gt 0 ]; do
     case "$1" in
+      --plan)
+        if [ $# -lt 2 ]; then printf 'wt: --plan requires a ticket\n' >&2; return 1; fi
+        ticket="$2"; shift 2 ;;
       --model)
         if [ $# -lt 2 ]; then printf 'wt: --model requires a value\n' >&2; return 1; fi
         model="$2"; shift 2 ;;
@@ -577,8 +663,7 @@ _wt_go() {
   rc=$?
   if [ "$rc" -eq 0 ]; then
     cd "$found" || return 1
-    _wt_activate
-    _wt_open_code "$model" "$permmode"
+    _wt_land "$model" "$permmode" "$ticket" "$origin"
     return 0
   elif [ "$rc" -eq 2 ]; then
     return 1   # ambiguous — message already printed
@@ -637,8 +722,7 @@ _wt_go() {
   fi
 
   cd "$target" || return 1
-  _wt_activate
-  _wt_open_code "$model" "$permmode"
+  _wt_land "$model" "$permmode" "$ticket" "$origin"
 }
 
 # Check for a PR on the current branch and reflect it in the current Rex or kitty
@@ -742,6 +826,20 @@ wt() {
       shift
       _wt_pr_title "$@"
       ;;
+    build)
+      shift
+      local ticket="" skip=0 barg
+      for barg in "$@"; do
+        if [ "$skip" = 1 ]; then skip=0; continue; fi
+        case "$barg" in
+          --model|--permission-mode) skip=1 ;;
+          -*) ;;
+          *) ticket="$barg"; break ;;
+        esac
+      done
+      if [ -z "$ticket" ]; then printf 'wt: build requires a Jira ticket\n' >&2; return 1; fi
+      _wt_go "$@" --plan "$ticket"
+      ;;
     ""|-h|--help|help)
       cat <<'EOF'
 wt — git worktree helper (wraps wtm)
@@ -755,6 +853,10 @@ wt — git worktree helper (wraps wtm)
                      opens the Code tab (Rex or kitty). --model <m> and
                      --permission-mode <p> pass through to the claude pane;
                      permission-mode defaults to "auto".
+  wt build <ticket> [base] [--model <m>] [--permission-mode <p>]
+                     Same as `wt <ticket>`, but (in Rex) nvim opens the plan
+                     at plans/<ticket>* and claude's input box is prefilled,
+                     unsubmitted, with "Implement the plan at <plan path>".
   wt list [--merged] Table of every worktree: directory, lock flag, branch,
                      last commit date, the branch's PR (green open, gray
                      draft, purple merged/closed) and the commit subject,
@@ -796,7 +898,7 @@ if [ -n "$BASH_VERSION" ]; then
   _wt_complete_bash() {
     local cur="${COMP_WORDS[COMP_CWORD]}" container names
     [ "$COMP_CWORD" -eq 1 ] || return 0
-    names="list delete pr"
+    names="list delete pr build"
     container=$(_wt_container 2>/dev/null)
     if [ -n "$container" ]; then
       names="$names $(_wt_paths "$container" | sed "s#^$container/##")"
@@ -814,7 +916,7 @@ elif [ -n "$ZSH_VERSION" ]; then
         if [[ -n "$container" ]]; then
           names=(${(f)"$(_wt_paths "$container" | sed "s#^$container/##")"})
         fi
-        _alternative "commands:command:(list delete pr)" "worktrees:worktree:(${names})"
+        _alternative "commands:command:(list delete pr build)" "worktrees:worktree:(${names})"
       fi
     }
     (( $+functions[compdef] )) && compdef _wt wt
