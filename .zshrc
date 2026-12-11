@@ -97,6 +97,8 @@ zstyle ':fzf-tab:complete:cd:*' fzf-preview 'lsd -1 --color=always $realpath'
 alias dot='cd $DOTFILES_DIR'
 alias tobash='exec bash'
 alias mkdir='mkdir -p' #create intermediate directories
+# cl: open Claude in a directory or shortcut (sourced after compinit for its completion)
+[ -f $DOTFILES_DIR/cli/cl.sh ] && source $DOTFILES_DIR/cli/cl.sh
 # mkdir and cd
 mkcd () { mkdir -p "$@" && cd "$@"; }
 
