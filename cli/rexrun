@@ -1,0 +1,44 @@
+#!/bin/zsh
+# rexrun COMMAND [ARGS...]: run a command and report it to Rex as it goes, so it
+# shows in the activity view and in Cmd+J: working while it runs, then done or
+# error with its run time. A Ctrl+C reports idle. rexrun exits with the command's
+# status, so `rex wait` still sees it.
+#
+# Meant for commands started without an interactive shell:
+#   rex window new dbt-build --keep-open --focus=false --json -- rexrun dbt build -s foo
+# A command that isn't a program on PATH, such as an alias or a function from
+# .zshrc, runs in `zsh -ic`.
+
+source ${0:A:h}/rex-status.zsh
+
+if (( ! $# )); then
+  print -u2 "usage: rexrun COMMAND [ARGS...]"
+  exit 2
+fi
+
+label="$*"
+app=$(_rex_status_app "$@")
+_rex_status_emit working "$app" "$label"
+start=$SECONDS
+
+# A trap handler, not an ignored signal: the command still gets Ctrl+C, and
+# rexrun lives on to report it.
+interrupted=0
+trap 'interrupted=1' INT
+if [[ $1 == */* ]] || (( $+commands[$1] )); then
+  "$@"
+else
+  zsh -ic "${(j: :)${(q)@}}"
+fi
+rc=$?
+trap - INT
+
+took=$(_rex_status_took $(( SECONDS - start )))
+if (( interrupted || rc == 130 )); then
+  _rex_status_emit idle "$app" "$label · cancelled after $took"
+elif (( rc == 0 )); then
+  _rex_status_emit done "$app" "$label · done in $took"
+else
+  _rex_status_emit error "$app" "$label · failed ($rc) after $took"
+fi
+exit $rc

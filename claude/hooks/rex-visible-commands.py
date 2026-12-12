@@ -179,11 +179,13 @@ def main():
     reason = (
         f"This session runs in a Rex terminal, and the user wants to watch {hit} "
         "in its own Rex tab instead of the hidden Bash tool. Run it with:\n"
-        '  rex window new <label> --focus=false -c "$PWD" --json -- <command>\n'
+        '  rex window new <label> --focus=false -c "$PWD" --json -- rexrun <command>\n'
+        "rexrun reports the command's progress to Rex and runs .zshrc aliases and functions; "
+        "leave it off for servers and watchers. "
         "Do not use `rex split`. Add --keep-open when the result matters, then get the exit "
         "status with `rex wait <block_id>` (block_ids[0] in the JSON). "
-        "Read the output with `rex capture -b <block_id> --trim`. Use `sh -c '...'` for "
-        "pipes or &&. If the command truly must run in the Bash tool, append `# rex-ok`."
+        "Read the output with `rex capture -b <block_id> --trim`. Use `rexrun sh -c '...'` "
+        "for pipes or &&. If the command truly must run in the Bash tool, append `# rex-ok`."
     )
     json.dump(
         {

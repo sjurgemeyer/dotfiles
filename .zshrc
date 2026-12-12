@@ -72,6 +72,7 @@ source $DOTFILES_DIR/cli/json.sh
 source $DOTFILES_DIR/cli/prreview.sh
 [ -f $DOTFILES_DIR/cli/wt.sh ] && source $DOTFILES_DIR/cli/wt.sh
 [ -f $DOTFILES_DIR/cli/adgroups.sh ] && source $DOTFILES_DIR/cli/adgroups.sh
+[ -f $DOTFILES_DIR/cli/rex-status.zsh ] && source $DOTFILES_DIR/cli/rex-status.zsh
 
 alias serve='python -m SimpleHTTPServer'
 

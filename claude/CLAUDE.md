@@ -95,15 +95,20 @@ seems quick or you only need its output. That includes:
 
 How:
 
-- Open a new tab without taking focus, with a short label naming the work:
-  `rex window new <label> --focus=false -c <dir> --json -- <cmd>`.
-  Don't use `rex split`.
+- Open a new tab without taking focus, with a short label naming the work, and run
+  the command through `rexrun`:
+  `rex window new <label> --focus=false -c <dir> --json -- rexrun <cmd>`.
+  `rexrun` reports the command to Rex as working, then done or error, so I see it in
+  the activity view and it exits with the command's status. It also runs aliases and
+  functions from my `.zshrc`, such as `dbtf`. Leave it off for servers and watchers,
+  which never finish. Don't use `rex split`.
 - When the result matters, add `--keep-open` so the output stays on screen for me,
   then get the exit status with `rex wait <block_id>`. Leave `--keep-open` off for
   servers and watchers.
 - Take `.block_ids[0]` and `.window_id` from the `--json` result. Read output with
   `rex capture -b <block_id> --trim`.
-- Use `sh -c '...'` for pipes or `&&`, ending with `exec` before the last command.
+- Use `rexrun sh -c '...'` for pipes or `&&`, ending with `exec` before the last
+  command.
 - Close tabs you opened only for a one-off check once you're done with them
   (`rex window close <window_id>`). Leave servers, watchers and failed runs open for
   me to look at.
