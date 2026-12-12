@@ -17,40 +17,11 @@ rex.bind("ctrl+k", "pane.focus", { direction = "up" })
 rex.bind("ctrl+l", "pane.focus", { direction = "right" })
 
 local home = os.getenv("HOME")
+local env  = require("env")
 
--- Rex for Mac runs actions with launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin),
--- and a terminal started from an action gets the login shell's environment,
--- which has Homebrew (.zprofile) but none of .zshrc's PATH. These helpers give
--- programs that actions start the full PATH an interactive login zsh sets up.
-
--- Terminal options that run argv through an interactive login zsh, merged with
--- opts (cwd and so on).
-local function zsh_terminal(argv, opts)
-  local command = { "/bin/zsh", "-lic", 'exec "$@"', "zsh" }
-  for _, arg in ipairs(argv) do command[#command + 1] = arg end
-  local options = { shell = "none", command = command }
-  for k, v in pairs(opts or {}) do options[k] = v end
-  return options
-end
-
--- The PATH an interactive login zsh sets up, read on first use.
-local user_path
-local function get_user_path()
-  if user_path == nil then
-    local r = rex.exec({ "/bin/zsh", "-lic", 'print -rn -- "<<PATH>>$PATH"' })
-    user_path = r and r.stdout:match("<<PATH>>(.*)$")
-      or "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
-  end
-  return user_path
-end
-
--- rex.exec with the user's PATH, for actions that run Homebrew tools.
-local function exec(argv, opts)
-  opts = opts or {}
-  opts.env = opts.env or {}
-  opts.env.PATH = opts.env.PATH or get_user_path()
-  return rex.exec(argv, opts)
-end
+-- One Rex session per git worktree: a folder picker, then `wt` (Cmd+O W), and
+-- Cmd+T tabs that open in the session's worktree.
+require("worktree")
 
 -- Open Claude in a new tab. `target` is a name from claude_dirs or a path;
 -- a leading ~ is expanded.
@@ -70,7 +41,7 @@ rex.action{
       window_label = "claude: " .. args.target,
       layout = rex.layout.block{
         flavor  = "com.superlogical.terminal.shell",
-        options = zsh_terminal({ "claude" }, { cwd = dir }),
+        options = env.zsh_terminal({ "claude" }, { cwd = dir }),
       },
     }
     if err ~= nil then error(err, 0) end

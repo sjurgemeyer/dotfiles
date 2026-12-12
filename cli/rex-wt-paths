@@ -1,0 +1,86 @@
+#!/bin/zsh
+# Folder lookups for the Rex worktree-session picker (.config/rex/worktree.lua).
+#
+#   rex-wt-paths list [PINNED...]  Candidate folders, one per line as
+#                                  "path<TAB>kind", without duplicates: the
+#                                  pinned folders, then recently picked ones,
+#                                  then zoxide's most-used git folders, then the
+#                                  git repos under ~/projects.
+#   rex-wt-paths subdirs DIR       DIR's visible subfolders. Fails if DIR isn't
+#                                  a folder.
+#   rex-wt-paths container DIR     The wtm container (bare repo) DIR belongs to,
+#                                  found the same way wt finds it. Fails if DIR
+#                                  isn't inside one.
+#   rex-wt-paths worktrees CONT    CONT's worktrees as "dir<TAB>branch", dir
+#                                  relative to CONT, most recent commit first.
+
+emulate -L zsh
+setopt pipe_fail
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/rex/worktree-sessions.json
+
+case $1 in
+  list)
+    shift
+    typeset -A seen
+    emit() {
+      local p=${1%/}
+      [[ -d $p && -z ${seen[$p]} ]] || return 0
+      seen[$p]=1
+      print -r -- "$p"$'\t'"$2"
+    }
+    # zsh runs the last command of a pipeline in this shell, so the loops below
+    # all add to the same `seen`.
+    for p in "$@"; do emit "$p" pinned; done
+    if [[ -r $state ]]; then
+      jq -r '.recent[]? // empty' "$state" 2>/dev/null |
+        while IFS= read -r p; do emit "$p" recent; done
+    fi
+    if (( $+commands[zoxide] )); then
+      zoxide query -l 2>/dev/null | head -n 40 |
+        while IFS= read -r p; do [[ -e $p/.git ]] && emit "$p" frequent; done
+    fi
+    fd -H -d 3 -t d '^\.git$' "$HOME/projects" 2>/dev/null | sed 's:/\.git/*$::' | sort |
+      while IFS= read -r p; do emit "$p" repo; done
+    ;;
+
+  subdirs)
+    [[ -d $2 ]] || exit 1
+    fd -d 1 -t d . "$2" 2>/dev/null | sed 's:/*$::' | sort
+    ;;
+
+  container)
+    common=$(git -C "$2" rev-parse --git-common-dir 2>/dev/null) || exit 1
+    [[ $common == /* ]] || common=$2/$common
+    container=$(cd "${common:h}" 2>/dev/null && pwd -P) || exit 1
+    [[ $(git -C "$container" config --get core.bare 2>/dev/null) == true ]] || exit 1
+    print -r -- "$container"
+    ;;
+
+  worktrees)
+    # "dir<TAB>branch" per worktree of the container DIR, the most recent
+    # commit first. dir is relative to the container, which is the name wt takes.
+    container=$2
+    git -C "$container" worktree list --porcelain 2>/dev/null |
+      awk -v c="$container" '
+        function emit() {
+          if (p != "" && p != c && p != c "/.bare" && substr(p, 1, length(c) + 1) == c "/")
+            print substr(p, length(c) + 2) "\t" b "\t" h
+        }
+        $1 == "worktree" { emit(); p = substr($0, 10); b = ""; h = "" }
+        $1 == "HEAD"     { h = $2 }
+        $1 == "branch"   { b = substr($0, 8); sub("^refs/heads/", "", b) }
+        $1 == "detached" { b = "(detached)" }
+        END { emit() }' |
+      while IFS=$'\t' read -r dir branch head; do
+        when=0
+        [[ -n $head ]] && when=$(git -C "$container" log -1 --format=%ct "$head" 2>/dev/null)
+        print -r -- "${when:-0}"$'\t'"$dir"$'\t'"$branch"
+      done | sort -t $'\t' -k1,1nr | cut -f2-
+    ;;
+
+  *)
+    print -u2 "usage: rex-wt-paths list [PINNED...] | subdirs DIR | container DIR | worktrees CONTAINER"
+    exit 2
+    ;;
+esac
