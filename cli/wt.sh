@@ -345,15 +345,18 @@ _wt_rex_current_tab() {
 }
 
 # Type $2 into the claude session in Rex block $1 once its input box is ready,
-# without pressing Enter. Claude's empty input line is a bare "❯"; the
-# trust-folder dialog also uses "❯" but follows it with a menu item, so it
-# doesn't match and the text waits until that dialog is answered. Gives up
-# after about two minutes.
+# without pressing Enter. Claude Code reports its state to Rex (OSC 7501):
+# "idle" once it is waiting for input, "blocked" while the trust-folder dialog
+# is up, so the text waits until that dialog is answered. Gives up after about
+# two minutes.
 _wt_rex_prefill() {
   local block="$1" text="$2" i=0
+  # -s takes the block's own ID, so this keeps working after wt closes the tab
+  # that $REX_BLOCK points at.
   while [ "$i" -lt 240 ]; do
-    if _wt_rex capture -b "$block" --trim 2>/dev/null | grep -q '^❯[[:space:]]*$'; then
-      _wt_rex send -b "$block" "$text"
+    if _wt_rex block call -s "$block" -b "$block" program_status 2>/dev/null |
+      jq -e '[.records[]?.state] | index("idle")' >/dev/null 2>&1; then
+      _wt_rex send -s "$block" -b "$block" "$text"
       return $?
     fi
     sleep 0.5
