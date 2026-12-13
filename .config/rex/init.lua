@@ -105,16 +105,62 @@ rex.action{
 rex.bind("shift+cmd+o", "open_link")
 
 -- Jump to the next pane that needs you, across every session. Agents report
--- their state to Rex (OSC 7501). Panes come in this order:
+-- their state to Rex (OSC 7501). Panes that need you come in this order:
 --   1. blocked on a question or permission, longest-waiting first
---   2. errored, oldest first
---   3. done with a turn, most recent first
+--   2. errored and not yet looked at, oldest first
+--   3. done with a turn and not yet looked at, most recent first
 -- Pressing it on one of those panes moves on to the next, wrapping around.
+-- When nothing needs you, it goes through every pane with a status instead:
+-- working ones first, then the rest, each most recently updated first.
 local TERMINAL  = "com.superlogical.terminal"
 local ATTENTION = { blocked = 1, error = 2, done = 3 }
 
-local function panes_needing_attention()
-  local panes = {}
+-- Seconds since 1970 (UTC) for an ISO 8601 time such as
+-- 2026-12-12T14:04:45.906821-06:00 or 2026-12-12T20:04:45Z, whole seconds only.
+local function epoch(iso)
+  local y, mo, d, h, mi, s, rest = (iso or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)[%.%d]*(.*)$")
+  if not y then return nil end
+  y, mo, d = tonumber(y), tonumber(mo), tonumber(d)
+  -- Days from civil date (Howard Hinnant's algorithm).
+  if mo <= 2 then y = y - 1 end
+  local era = math.floor(y / 400)
+  local yoe = y - era * 400
+  local mp = (mo + 9) % 12
+  local doy = math.floor((153 * mp + 2) / 5) + d - 1
+  local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+  local days = era * 146097 + doe - 719468
+  local t = days * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s)
+  local sign, oh, om = rest:match("^([+-])(%d+):(%d+)$")
+  if sign then
+    local offset = tonumber(oh) * 3600 + tonumber(om) * 60
+    t = sign == "+" and t - offset or t + offset
+  end
+  return t
+end
+
+-- When the app last showed you each pane's status: block ID -> the update time
+-- of the status record it showed, in seconds. The server keeps a done or error
+-- record until something replaces it, while Rex for Mac keeps these receipts in
+-- its preferences (Workspace.programActivitySeen), to the second.
+local function seen_receipts()
+  local seen = {}
+  local r = rex.exec({ "/usr/bin/defaults", "export", "com.superlogical.rex", "-" })
+  local xml = r and r.code == 0 and r.stdout or ""
+  local start = xml:find("<key>Workspace.programActivitySeen</key>", 1, true)
+  local list = start and xml:match("<key>receipts</key>%s*<array>(.-)</array>", start)
+  for entry in (list or ""):gmatch("<dict>(.-)</dict>") do
+    local block = entry:match("<key>block</key>%s*<string>(.-)</string>")
+    local t = epoch(entry:match("<key>date</key>%s*<date>(.-)</date>"))
+    if block and t and (seen[block] == nil or t > seen[block]) then seen[block] = t end
+  end
+  return seen
+end
+
+-- Every pane with a status record, as two ordered lists: the panes that need
+-- you, and the rest (working first) for when none do.
+local function agent_panes()
+  local attention, others = {}, {}
+  local seen = seen_receipts()
   local sessions = rex.call("session.list")
   for _, s in ipairs(sessions and sessions.sessions or {}) do
     -- A session's blocks can only be listed once this connection is attached.
@@ -124,21 +170,30 @@ local function panes_needing_attention()
       if b.creator_name == TERMINAL and b.placement == "placed" then
         local status = rex.block.call(TERMINAL, "program_status",
           { session_id = s.session_id, block_id = b.block_id })
-        local rank, since
+        local rank, since, working, latest
         for _, rec in ipairs(status and status.records or {}) do
+          local at = epoch(rec.updated_at) or 0
           local r = ATTENTION[rec.state]
-          if r and (rank == nil or r < rank) then rank, since = r, rec.updated_at end
+          if r and r ~= ATTENTION.blocked then
+            local saw = seen[b.block_id]
+            if saw and saw >= at then r = nil end
+          end
+          if r and (rank == nil or r < rank) then rank, since = r, at end
+          if rec.state == "working" then working = true end
+          if latest == nil or at > latest then latest = at end
         end
+        local pane = { session_id = s.session_id, window_id = b.window_id, block_id = b.block_id }
         if rank then
-          panes[#panes + 1] = {
-            rank = rank, since = since or "", session_id = s.session_id,
-            window_id = b.window_id, block_id = b.block_id,
-          }
+          pane.rank, pane.since = rank, since
+          attention[#attention + 1] = pane
+        elseif latest then
+          pane.rank, pane.since = working and 1 or 2, latest
+          others[#others + 1] = pane
         end
       end
     end
   end
-  table.sort(panes, function(a, b)
+  table.sort(attention, function(a, b)
     if a.rank ~= b.rank then return a.rank < b.rank end
     if a.since ~= b.since then
       if a.rank == ATTENTION.done then return a.since > b.since end
@@ -146,22 +201,42 @@ local function panes_needing_attention()
     end
     return a.block_id < b.block_id
   end)
-  return panes
+  table.sort(others, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    if a.since ~= b.since then return a.since > b.since end
+    return a.block_id < b.block_id
+  end)
+  return attention, others
 end
+
+local function index_of(panes, block_id)
+  for i, p in ipairs(panes) do
+    if p.block_id == block_id then return i end
+  end
+end
+
+-- The pane the last jump through the fallback list landed on, so pressing again
+-- there carries on down the list. Arriving anywhere else starts from the top.
+local last_fallback
 
 rex.action{
   name     = "next_agent",
   title    = "Go to Next Agent Needing Attention",
-  keywords = "agent blocked waiting done attention next jump",
+  keywords = "agent blocked waiting done working attention next jump",
   run      = function(ctx)
-    local panes = panes_needing_attention()
-    if #panes == 0 then return end
-    local target = panes[1]
-    for i, p in ipairs(panes) do
-      if p.block_id == ctx.block_id then
-        target = panes[i % #panes + 1]
-        break
-      end
+    local attention, others = agent_panes()
+    local target
+    if #attention > 0 then
+      local i = index_of(attention, ctx.block_id)
+      target = attention[i and i % #attention + 1 or 1]
+      last_fallback = nil
+    elseif #others > 0 then
+      local i = ctx.block_id == last_fallback and index_of(others, ctx.block_id)
+      target = others[i and i % #others + 1 or 1]
+      if target.block_id == ctx.block_id and #others > 1 then target = others[2] end
+      last_fallback = target.block_id
+    else
+      return
     end
     rex.call("session.focus_block", { session_id = target.session_id, block_id = target.block_id })
     rex.client.queue("session.select", { session_id = target.session_id, window_id = target.window_id })
