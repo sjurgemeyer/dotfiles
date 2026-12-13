@@ -116,19 +116,19 @@ return {
             -- include gitignore
             ignored = true,
             exclude = { ".git" },
-            -- <Tab> opens the explorer, so it closes it too. Selecting moves to <C-Tab>
-            -- because <Space> is the leader key.
+            -- <Tab> opens the explorer, so it closes it too. Selecting moves to s:
+            -- <Space> is the leader key, and Rex keeps <C-Tab> for switching tabs.
             win = {
               input = {
                 keys = {
                   ["<Tab>"] = { "close", mode = { "n", "i" } },
-                  ["<C-Tab>"] = { "select_and_next", mode = { "n", "i" } },
+                  ["s"] = "select_and_next",
                 },
               },
               list = {
                 keys = {
                   ["<Tab>"] = "close",
-                  ["<C-Tab>"] = { "select_and_next", mode = { "n", "x" } },
+                  ["s"] = { "select_and_next", mode = { "n", "x" } },
                 },
               },
             },
