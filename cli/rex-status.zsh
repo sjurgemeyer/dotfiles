@@ -37,7 +37,7 @@ _rex_status_app() {
     case $w in
       [A-Za-z_]*=*|time|env|nohup|exec|command|builtin|noglob|caffeinate|sudo) shift ;;
       uv|poetry|pipenv) [[ $2 == run ]] && shift 2 || break ;;
-      npx|bunx|pnpx) shift ;;
+      npx|bunx|pnpx|with-secrets) shift ;;
       *) break ;;
     esac
   done

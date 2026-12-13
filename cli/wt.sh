@@ -397,7 +397,7 @@ _wt_open_code_rex() {
   fi
 
   local -a claude_cmd
-  claude_cmd=(claude --permission-mode "$permmode")
+  claude_cmd=(with-secrets claude --permission-mode "$permmode")
   [ -n "$model" ] && claude_cmd+=(--model "$model")
 
   local -a nvim_cmd

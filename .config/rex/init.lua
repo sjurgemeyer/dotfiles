@@ -41,7 +41,7 @@ rex.action{
       window_label = "claude: " .. args.target,
       layout = rex.layout.block{
         flavor  = "com.superlogical.terminal.shell",
-        options = env.zsh_terminal({ "claude" }, { cwd = dir }),
+        options = env.zsh_terminal({ "with-secrets", "claude" }, { cwd = dir }),
       },
     }
     if err ~= nil then error(err, 0) end

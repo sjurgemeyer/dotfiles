@@ -109,6 +109,11 @@ How:
   `rex capture -b <block_id> --trim`.
 - Use `rexrun sh -c '...'` for pipes or `&&`, ending with `exec` before the last
   command.
+- A new tab starts with Rex's environment, not yours, so it lacks the 1Password
+  secrets you have (`GITHUB_PACKAGE_TOKEN`, `TABLEAU_PAT`, `ATLASSIAN_API_TOKEN`).
+  When a command needs one, such as a Gradle or Docker build that pulls GitHub
+  packages, start it with `rexrun with-secrets <cmd>`. That asks me for a
+  fingerprint, so use it only when the command needs a secret.
 - Close tabs you opened only for a one-off check once you're done with them
   (`rex window close <window_id>`). Leave servers, watchers and failed runs open for
   me to look at.

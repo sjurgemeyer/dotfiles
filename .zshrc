@@ -49,24 +49,8 @@ export TABLEAU_SERVICE_ACCOUNT=SA_DE_SNF_TABLEAU_UAT
 export ATLASSIAN_EMAIL="sjurgemeyer@ritchiebros.com"
 export CONFLUENCE_BASE="https://ritchiebros.atlassian.net"
 
-# 1Password secrets. Each `op read` is a round trip to the 1Password app, so
-# zsh-defer runs them one at a time after the first prompt, while the shell is
-# idle. Without zsh-defer they load inline.
-_op_secret() { export "$1=$(op read "$2")"; }
-_op_secrets=(
-  GITHUB_PACKAGE_TOKEN 'op://Private/github-package-token/credential'
-  TABLEAU_PAT          'op://Private/tableau-pat-dev/credential'
-  ATLASSIAN_API_TOKEN  'op://Private/atlassian-api-token/credential'
-)
-[ -f ~/.zsh/zsh-defer/zsh-defer.plugin.zsh ] && source ~/.zsh/zsh-defer/zsh-defer.plugin.zsh
-for _name _ref in "${_op_secrets[@]}"; do
-  if (( $+functions[zsh-defer] )); then
-    zsh-defer _op_secret "$_name" "$_ref"
-  else
-    _op_secret "$_name" "$_ref"
-  fi
-done
-unset _name _ref _op_secrets
+# 1Password secrets load on demand: `secrets`, `with-secrets CMD`, and `claude`.
+[ -f $DOTFILES_DIR/cli/op-secrets.zsh ] && source $DOTFILES_DIR/cli/op-secrets.zsh
 
 source $DOTFILES_DIR/cli/json.sh
 source $DOTFILES_DIR/cli/prreview.sh
