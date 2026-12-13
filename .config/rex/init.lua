@@ -11,15 +11,11 @@ rex.bind("ctrl+enter", "pane.zoom")
 rex.bind("shift+cmd+i", "client.tab.rename")
 
 -- Tab navigation runs up and down the vertical tab list: Ctrl+Cmd+J/K or
--- Ctrl+Cmd+Down/Up, next to Rex's Ctrl+Shift+Up/Down for moving a tab. Ctrl+Tab
--- and Ctrl+Shift+Tab go to the terminal instead, where Neovim uses Ctrl+Tab to
--- select in the Snacks explorer.
+-- Ctrl+Cmd+Down/Up, next to Rex's Ctrl+Shift+Up/Down for moving a tab.
 rex.bind("ctrl+cmd+j", "client.tab.next")
 rex.bind("ctrl+cmd+down", "client.tab.next")
 rex.bind("ctrl+cmd+k", "client.tab.previous")
 rex.bind("ctrl+cmd+up", "client.tab.previous")
-rex.unbind("ctrl+tab")
-rex.unbind("ctrl+shift+tab")
 
 -- Pane navigation (kitty.conf:3203-3206). Ctrl+h/j/k/l move between Neovim
 -- windows and Rex panes as one grid: in a pane whose foreground program is
@@ -157,16 +153,24 @@ local function seen_receipts()
 end
 
 -- Every pane with a status record, as two ordered lists: the panes that need
--- you, and the rest (working first) for when none do.
+-- you, and the rest (working first) for when none do. Also returns the sessions
+-- in sidebar order, each with its label and number of tabs.
 local function agent_panes()
-  local attention, others = {}, {}
+  local attention, others, sessions = {}, {}, {}
   local seen = seen_receipts()
-  local sessions = rex.call("session.list")
-  for _, s in ipairs(sessions and sessions.sessions or {}) do
+  local list = rex.call("session.list")
+  for _, s in ipairs(list and list.sessions or {}) do
     -- A session's blocks can only be listed once this connection is attached.
     rex.call("session.attach", { session_id = s.session_id })
     local blocks = rex.call("session.list_blocks", { session_id = s.session_id })
+    local session = { session_id = s.session_id, label = s.label, tabs = 0 }
+    sessions[#sessions + 1] = session
+    local windows = {}
     for _, b in ipairs(blocks and blocks.blocks or {}) do
+      if b.placement == "placed" and b.window_id and not windows[b.window_id] then
+        windows[b.window_id] = true
+        session.tabs = session.tabs + 1
+      end
       if b.creator_name == TERMINAL and b.placement == "placed" then
         local status = rex.block.call(TERMINAL, "program_status",
           { session_id = s.session_id, block_id = b.block_id })
@@ -206,7 +210,7 @@ local function agent_panes()
     if a.since ~= b.since then return a.since > b.since end
     return a.block_id < b.block_id
   end)
-  return attention, others
+  return attention, others, sessions
 end
 
 local function index_of(panes, block_id)
@@ -244,3 +248,92 @@ rex.action{
 }
 
 rex.bind("cmd+j", "next_agent")
+
+-- Cmd+K: switch session, with each session's agent status beside it, from the
+-- same status records Cmd+J uses. Sessions come in Cmd+J's order, by their most
+-- urgent pane, and sessions with no status follow in sidebar order. Picking a
+-- session with a pane that needs you goes straight to that pane. Picker rows
+-- can't be colored, so a colored dot marks each status.
+local SESSION_STATUS = {
+  { key = "blocked", label = "needs you", dot = "🔴" },
+  { key = "error",   label = "error",     dot = "🟠" },
+  { key = "done",    label = "unread",    dot = "🔵" },
+  { key = "working", label = "working",   dot = "🟡" },
+}
+
+-- The picker's rows, one per session, and the pane to land on in each session
+-- that has one needing you.
+local function session_items(ctx)
+  local attention, others, sessions = agent_panes()
+  local counts, first = {}, {}
+  local function count(pane, key)
+    local c = counts[pane.session_id] or {}
+    counts[pane.session_id] = c
+    c[key] = (c[key] or 0) + 1
+  end
+  local by_rank = { "blocked", "error", "done" }
+  for _, p in ipairs(attention) do
+    count(p, by_rank[p.rank])
+    first[p.session_id] = first[p.session_id] or p
+  end
+  for _, p in ipairs(others) do
+    if p.rank == 1 then count(p, "working") end
+  end
+
+  local ordered, placed = {}, {}
+  local function place(session_id)
+    if not placed[session_id] then
+      placed[session_id] = true
+      ordered[#ordered + 1] = session_id
+    end
+  end
+  for _, p in ipairs(attention) do place(p.session_id) end
+  for _, p in ipairs(others) do place(p.session_id) end
+  local by_id = {}
+  for _, s in ipairs(sessions) do
+    by_id[s.session_id] = s
+    place(s.session_id)
+  end
+
+  local items = {}
+  for _, id in ipairs(ordered) do
+    local s = by_id[id]
+    local c, status, parts = counts[s.session_id] or {}, nil, {}
+    if s.session_id == ctx.session_id then parts[#parts + 1] = "current" end
+    parts[#parts + 1] = s.tabs == 1 and "1 tab" or (s.tabs .. " tabs")
+    for _, st in ipairs(SESSION_STATUS) do
+      if c[st.key] then
+        status = status or (st.dot .. " " .. st.label)
+        parts[#parts + 1] = c[st.key] .. " " .. st.label
+      end
+    end
+    items[#items + 1] = {
+      id       = s.session_id,
+      title    = s.label or s.session_id,
+      subtitle = table.concat(parts, " · "),
+      detail   = status,
+      icon     = "terminal",
+    }
+  end
+  return items, first
+end
+
+rex.action{
+  name     = "pick_session",
+  title    = "Change Session (with Status)…",
+  keywords = "session switch jump go status agent",
+  run      = function(ctx)
+    local items, first = session_items(ctx)
+    local id = rex.ui.pick{ title = "Change Session", placeholder = "Filter sessions", items = items }
+    if id == nil then return end
+    local pane = first[id]
+    if pane then
+      rex.call("session.focus_block", { session_id = pane.session_id, block_id = pane.block_id })
+      rex.client.queue("session.select", { session_id = pane.session_id, window_id = pane.window_id })
+    else
+      rex.client.queue("session.select", { session_id = id })
+    end
+  end,
+}
+
+rex.bind("cmd+k", "pick_session")
