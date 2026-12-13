@@ -1,0 +1,82 @@
+#!/bin/zsh
+# rex-review [--focus] FILE [LINE]: open FILE in Neovim for review, next to the
+# Rex pane this runs from. It uses a Neovim pane in the same tab first, then one
+# in another tab of the same session, and otherwise opens Neovim in a new tab of
+# the session. Prints where the file went. --focus also moves focus there.
+emulate -L zsh
+setopt pipe_fail
+
+focus=0
+[[ $1 == --focus ]] && { focus=1; shift }
+(( $# >= 1 )) || { print -u2 "usage: rex-review [--focus] FILE [LINE]"; return 2 }
+[[ -n $REX_BLOCK ]] || { print -u2 "rex-review: not in a Rex pane"; return 1 }
+
+file=${1:A}
+line=${2:-}
+[[ -e $file ]] || { print -u2 "rex-review: $file does not exist"; return 1 }
+[[ -z $line || $line == <-> ]] || { print -u2 "rex-review: LINE must be a number"; return 2 }
+
+here=$(rex whoami --json)
+my_window=$(jq -r .window_id <<<$here)
+my_session=$(jq -r .session_id <<<$here)
+
+# Blocks in this session, this window's first: "block_id<TAB>window_id".
+blocks=$(rex block ls -s $my_session --json | jq -r --arg w $my_window '
+  [.blocks[] | {b: .block_id, w: .window_id}]
+  | (map(select(.w == $w)) + map(select(.w != $w)))[]
+  | "\(.b)\t\(.w)"')
+
+# Neovim's RPC socket is named after its server process: the TUI process itself
+# or its embedded child.
+socket_for() {
+  local tui=$1 sock pid
+  for sock in ${TMPDIR:-/tmp}/nvim.$USER/*/nvim.*.0(N=); do
+    pid=${${sock:t}#nvim.}; pid=${pid%.0}
+    if [[ $pid == $tui || $(ps -o ppid= -p $pid 2>/dev/null | tr -d ' ') == $tui ]]; then
+      print -r -- $sock; return 0
+    fi
+  done
+  return 1
+}
+
+# Runs an expression in the Neovim at SOCKET, giving up after 5 seconds if it is
+# stuck in a prompt.
+remote_expr() {
+  local out=${TMPDIR:-/tmp}/rex-review.$$ pid i
+  nvim --server $1 --remote-expr $2 >$out 2>&1 &
+  pid=$!
+  for i in {1..50}; do
+    kill -0 $pid 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 $pid 2>/dev/null; then
+    kill $pid 2>/dev/null
+    command rm -f $out
+    return 1
+  fi
+  wait $pid; local rc=$?
+  cat $out; command rm -f $out
+  return $rc
+}
+
+for row in ${(f)blocks}; do
+  block=${row%%$'\t'*} window=${row#*$'\t'}
+  [[ $block == $REX_BLOCK ]] && continue
+  proc=$(rex block call process -b $block 2>/dev/null) || continue
+  [[ $(jq -r '.foreground.name // ""' <<<$proc) == nvim ]] || continue
+  sock=$(socket_for $(jq -r .foreground.pid <<<$proc)) || continue
+
+  # :drop reuses a window already showing the file and splits rather than
+  # prompting when the current buffer has unsaved changes.
+  remote_expr $sock "execute(['drop ${line:++$line }' . fnameescape('$file'), 'checktime'])" >/dev/null || continue
+
+  (( focus )) && rex focus $block >/dev/null
+  where="this tab"
+  [[ $window != $my_window ]] && where="tab $(rex window ls -s $my_session --json | jq -r --arg w $window '.windows[] | select(.window_id == $w) | .label')"
+  print "Opened $file in Neovim ($where, block $block)"
+  return 0
+done
+
+new=$(rex window new review -s $my_session --focus=$( (( focus )) && print true || print false ) \
+  -c ${file:h} --interactive --json -- nvim ${line:++$line} $file)
+print "Opened $file in Neovim (new tab \"review\", block $(jq -r '.block_ids[0]' <<<$new))"

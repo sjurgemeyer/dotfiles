@@ -11,3 +11,8 @@ the installed Rex CLI, so it describes the commands available in that version.
 
 If the command fails, the installed Rex version predates the guide. Start with
 `rex whoami --json`, then use `rex --help` and `rex COMMAND --help`.
+
+## My notes
+
+- `review-in-nvim.md`: open plans, docs and workbooks you write for me in Neovim.
+- `app-sidebar.md`: the Rex Mac app's sidebar, Activity view and settings.

@@ -123,6 +123,10 @@ Bash tool. A PreToolUse hook (`~/.claude/hooks/rex-visible-commands.py`) blocks 
 watched commands in the Bash tool. Append `# rex-ok` only when a command truly has to
 run there, and tell me why.
 
+When you write a file for me to review, such as a plan, design doc, analysis or
+workbook, open it in Neovim with `rex-review <file> [line]` as soon as it is ready.
+Read `~/.claude/skills/rex/review-in-nvim.md` first for how.
+
 ## Driving my running Neovim
 
 My Neovim config is custom, based on kickstart and managed by lazy.nvim. It lives in
