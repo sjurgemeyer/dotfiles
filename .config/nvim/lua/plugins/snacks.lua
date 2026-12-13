@@ -116,6 +116,22 @@ return {
             -- include gitignore
             ignored = true,
             exclude = { ".git" },
+            -- <Tab> opens the explorer, so it closes it too. Selecting moves to <C-Tab>
+            -- because <Space> is the leader key.
+            win = {
+              input = {
+                keys = {
+                  ["<Tab>"] = { "close", mode = { "n", "i" } },
+                  ["<C-Tab>"] = { "select_and_next", mode = { "n", "i" } },
+                },
+              },
+              list = {
+                keys = {
+                  ["<Tab>"] = "close",
+                  ["<C-Tab>"] = { "select_and_next", mode = { "n", "x" } },
+                },
+              },
+            },
           },
           command_history = { },
           git_branches = {

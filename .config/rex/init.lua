@@ -10,11 +10,43 @@ rex.bind("ctrl+enter", "pane.zoom")
 -- Rename tab (kitty.conf:3199)
 rex.bind("shift+cmd+i", "client.tab.rename")
 
--- Pane navigation (kitty.conf:3203-3206)
-rex.bind("ctrl+h", "pane.focus", { direction = "left" })
-rex.bind("ctrl+j", "pane.focus", { direction = "down" })
-rex.bind("ctrl+k", "pane.focus", { direction = "up" })
-rex.bind("ctrl+l", "pane.focus", { direction = "right" })
+-- Tab navigation runs up and down the vertical tab list: Ctrl+Cmd+J/K or
+-- Ctrl+Cmd+Down/Up, next to Rex's Ctrl+Shift+Up/Down for moving a tab. Ctrl+Tab
+-- and Ctrl+Shift+Tab go to the terminal instead, where Neovim uses Ctrl+Tab to
+-- select in the Snacks explorer.
+rex.bind("ctrl+cmd+j", "client.tab.next")
+rex.bind("ctrl+cmd+down", "client.tab.next")
+rex.bind("ctrl+cmd+k", "client.tab.previous")
+rex.bind("ctrl+cmd+up", "client.tab.previous")
+rex.unbind("ctrl+tab")
+rex.unbind("ctrl+shift+tab")
+
+-- Pane navigation (kitty.conf:3203-3206). Ctrl+h/j/k/l move between Neovim
+-- windows and Rex panes as one grid: in a pane whose foreground program is
+-- Neovim the key goes to Neovim, which moves between its own windows and runs
+-- `rex focus` at its edge (.config/nvim/lua/config/rex.lua). Anywhere else the
+-- key moves between panes.
+local NAV_TERMINAL = "com.superlogical.terminal"
+local function runs_nvim(ctx)
+  if not ctx.block_id then return false end
+  local p = rex.block.call(NAV_TERMINAL, "process", { session_id = ctx.session_id, block_id = ctx.block_id })
+  return p ~= nil and p.foreground ~= nil and p.foreground.name == "nvim"
+end
+for key, direction in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+  rex.action{
+    name  = "navigate_" .. direction,
+    title = "Move to the Neovim Window or Pane " .. direction:gsub("^%l", string.upper),
+    keywords = "pane window focus navigate neovim vim " .. direction,
+    run   = function(ctx)
+      if runs_nvim(ctx) then
+        rex.client.queue("pane.send_key", { key = "ctrl+" .. key })
+      else
+        rex.client.queue("pane.focus", { direction = direction })
+      end
+    end,
+  }
+  rex.bind("ctrl+" .. key, "navigate_" .. direction)
+end
 
 local home = os.getenv("HOME")
 local env  = require("env")
