@@ -12,12 +12,11 @@
 #                      (e.g. feat/foo); a unique trailing segment (foo) also
 #                      resolves. If it doesn't exist yet:
 #                        - branch exists  -> check it out
-#                        - otherwise      -> confirm, then create from <base>
+#                        - otherwise      -> create it from <base>
 #                      <base>, if not given explicitly, defaults to "main" —
 #                      unless you're currently inside a worktree (not the bare
 #                      container root), in which case it defaults to that
-#                      worktree's branch instead; declining that prompt offers
-#                      to create from "main" instead. After landing, activates
+#                      worktree's branch instead. After landing, activates
 #                      the worktree's .venv and .env, and (inside Rex or kitty) opens
 #                      the three-pane "Code" tab (nvim / claude / terminal).
 #                      --model <m> and --permission-mode <p> are passed through
@@ -685,8 +684,7 @@ _wt_go() {
     # If the caller didn't pin a base explicitly and we're inside a worktree
     # (not the bare container root), default to branching off the current
     # worktree's branch instead of main — that's usually what's wanted when
-    # starting a new worktree while already working on something. Declining
-    # falls back to offering main.
+    # starting a new worktree while already working on something.
     prompt_base="$base"
     offer_main_fallback=0
     if [ "$base_explicit" -eq 0 ] \
@@ -698,24 +696,28 @@ _wt_go() {
       fi
     fi
 
-    printf "Worktree '%s' does not exist. Create it from '%s'? [y/N] " "$name" "$prompt_base"
-    read -r reply
-    case "$reply" in
-      [yY]*) base="$prompt_base" ;;
-      *)
-        if [ "$offer_main_fallback" -eq 1 ]; then
-          printf "Create it from '%s' instead? [y/N] " "$base"
-          read -r reply
-          case "$reply" in
-            [yY]*) ;;
-            *) printf 'Aborted.\n'; return 1 ;;
-          esac
-        else
-          printf 'Aborted.\n'
-          return 1
-        fi
-        ;;
-    esac
+    # Worktrees are created without asking, since the Rex worktree picker already
+    # confirms the name. To ask first, uncomment the prompt below and remove the
+    # next line.
+    base="$prompt_base"
+    # printf "Worktree '%s' does not exist. Create it from '%s'? [y/N] " "$name" "$prompt_base"
+    # read -r reply
+    # case "$reply" in
+    #   [yY]*) base="$prompt_base" ;;
+    #   *)
+    #     if [ "$offer_main_fallback" -eq 1 ]; then
+    #       printf "Create it from '%s' instead? [y/N] " "$base"
+    #       read -r reply
+    #       case "$reply" in
+    #         [yY]*) ;;
+    #         *) printf 'Aborted.\n'; return 1 ;;
+    #       esac
+    #     else
+    #       printf 'Aborted.\n'
+    #       return 1
+    #     fi
+    #     ;;
+    # esac
     ( cd "$container" && wtm create "$name" --from "$base" --no-shell ) || return 1
   fi
 
