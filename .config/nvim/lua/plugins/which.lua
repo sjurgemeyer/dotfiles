@@ -16,6 +16,7 @@ return
 				{ "<leader>e", group = "[E]xecute", icon = "󰜎" },
 				{ "<leader>g", group = "[G]it", icon = "", mode="n" },
 				{ "<leader><leader>", group = "Search", icon = "󰍉" },
+				{ "<leader>m", group = "[M]arkdown", icon = "󰍔" },
 				{ "<leader>o", group = "[O]cto", icon = "" },
 				{ "<leader>p", group = "[P]ull Request", icon = "󰓼" },
 				{ "<leader>s", group = "[S]QL", icon="" },

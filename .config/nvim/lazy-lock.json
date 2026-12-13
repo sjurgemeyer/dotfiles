@@ -78,6 +78,7 @@
   "radium.nvim": { "branch": "master", "commit": "d600092250680155c7f5ff09d073599b38d36676" },
   "rainbow-delimiters.nvim": { "branch": "master", "commit": "a798325b7f36acc62741d1029930a7b96d4dd4bf" },
   "rakis.nvim": { "branch": "main", "commit": "2b0c4c23337d1f2136c8721f886a20f0e07624db" },
+  "render-markdown.nvim": { "branch": "main", "commit": "d0eec75532054052517b493f70d9e804fb40a35c" },
   "rustaceanvim": { "branch": "master", "commit": "047f9c9d8cd2861745eb9de6c1570ee0875aa795" },
   "sakura.nvim": { "branch": "main", "commit": "68e2bc88ca6cadf1fa4611cdb1aef3fa6965afb1" },
   "silkcircuit": { "branch": "main", "commit": "b200bc90ecd9f6252964ca48333182565123d139" },
