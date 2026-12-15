@@ -27,14 +27,30 @@ local TAB_LABEL = "PRs"
 local SESSION   = "prs"
 
 -- What each bucket shows in the list, most urgent first. Picker rows can't be
--- colored, so a colored dot marks each one, as in Cmd+K.
+-- colored, so a colored dot marks each one, as in Cmd+K. The palette has a
+-- fixed width, so the labels stay short to leave room for the PR title.
 local BUCKETS = {
-  review  = { rank = 1, detail = "🔴 review requested" },
-  fix     = { rank = 2, detail = "🟠 needs a fix" },
-  ready   = { rank = 3, detail = "🔵 ready to merge" },
+  review  = { rank = 1, detail = "🔴 review" },
+  fix     = { rank = 2, detail = "🟠 fix" },
+  ready   = { rank = 3, detail = "🔵 ready" },
   waiting = { rank = 4, detail = "⚪ waiting" },
   fyi     = { rank = 5 },
 }
+
+-- Short status marks for a PR's second line, the most actionable first.
+local function status_marks(pr)
+  local marks = {}
+  local function add(s) marks[#marks + 1] = s end
+  if pr.build == "FAILURE" then add("✗ build")
+  elseif pr.build == "PENDING" then add("⏳ build")
+  elseif pr.build == "SUCCESS" then add("✓ build") end
+  if pr.review_decision == "CHANGES_REQUESTED" then add("✋ changes")
+  elseif pr.approved then add("👍 approved") end
+  if (pr.unresolved or 0) > 0 then add("💬 " .. pr.unresolved) end
+  if pr.conflicts then add("⚠ conflicts")
+  elseif pr.behind then add("↓ behind") end
+  return marks
+end
 
 local function read_file(path)
   local f = io.open(path, "r")
@@ -110,16 +126,17 @@ local function pr_items(prs, scope)
   local items = {}
   for i, pr in ipairs(list) do
     if i > 2000 then break end
-    local parts = { pr.repo_name, pr.author }
+    local parts = { pr.repo_name .. "#" .. pr.number }
+    if not pr.mine then parts[#parts + 1] = pr.author end
     parts[#parts + 1] = ago(pr.updated_at)
+    for _, mark in ipairs(status_marks(pr)) do parts[#parts + 1] = mark end
     local detail = (BUCKETS[pr.bucket] or {}).detail
     if pr.draft then detail = "📝 draft" end
     items[#items + 1] = {
       id       = pr.url,
-      title    = "PR#" .. pr.number .. " " .. pr.title,
+      title    = pr.title,
       subtitle = table.concat(parts, " · "),
       detail   = detail,
-      icon     = "branch",
     }
   end
   return items
