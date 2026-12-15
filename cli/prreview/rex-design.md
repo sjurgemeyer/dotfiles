@@ -221,7 +221,7 @@ feeds Cmd+J from then on.
 | Sync to `prs.json`, with the refresh lock | `cli/prreview/prreview-sync.sh`, `search.graphql`, `normalize.jq` |
 | Picker and PRs tab (`prreview`, `prreview watch`) | `cli/prreview/prreview`; `cli/prreview.sh` is now a thin wrapper |
 | Status records, sent only when they change | `cli/prreview/prreview-status.sh`, `status.jq` |
-| `pr_inbox` (Cmd+O P) and `pr_dashboard` (Cmd+O Shift+P) | `.config/rex/prreview.lua` |
+| `pr_inbox` (Cmd+P P, with M, O, D, A for narrower lists) and `pr_dashboard` (Cmd+P Shift+P) | `.config/rex/prreview.lua` |
 | Worktree sessions opened from other modules | `.config/rex/worktree.lua` returns `open` and `go_to` |
 | Prefilled Claude prompt | `wt <name> --prompt <text>` |
 | Finding the local clone of a GitHub repo | `rex-wt-paths repo OWNER/NAME` |
@@ -232,18 +232,24 @@ Where it differs from the plan above:
   ctrl-a opens the PR actions. In the PRs tab, enter opens the actions and
   ctrl-o opens the browser. Esc in the PRs tab clears the query, so the tab
   doesn't close by accident.
+- **Picker lists.** The palette can't take a Ctrl+F binding, so each of the
+  CLI's useful filters has its own key after Cmd+P: P for all open PRs, M for
+  mine, O for others', D for my drafts and A for my approved PRs. Mine and
+  others' leave drafts out, as the CLI filters do. Rows put the repo, number,
+  age and build, approval, thread and conflict marks on the second line, since
+  the palette's width is fixed.
 - **Actions from the PRs tab need Remote Control.** Enter in the tab runs
   `rex do pr_inbox url=…`. The palette prompt works without Remote Control,
   but switching the app to a new review session from `rex do` needs Remote
   Control on (Settings → General). Without it, the session is still created
-  and made active on the server, and the app stays where it is. From Cmd+O P
+  and made active on the server, and the app stays where it is. From Cmd+P P
   the switch works either way.
 - **Review with Claude** uses the worktree session and prefills
   `/code-review <number>` when the repo is a wtm container. For a plain clone
   or a fork PR, it opens Claude in a new tab in the clone with the prompt
   already submitted.
 - **Not built:** the OSC 7577 resume record (it needs the terminal's signed
-  token handshake; Cmd+O Shift+P reopens the tab instead), the Cmd+J tweak
+  token handshake; Cmd+P Shift+P reopens the tab instead), the Cmd+J tweak
   that opens the picker on the PRs tab, and escalating old review requests.
 
 ## Decisions
