@@ -1,0 +1,161 @@
+#!/bin/zsh
+# prreview [watch]: open PRs across your repos, in fzf.
+#
+#   prreview        A picker. enter opens the PR in the browser and exits; in
+#                   Rex, ctrl-a opens the PR's actions in the command palette.
+#   prreview watch  The PRs tab. It stays open, refreshes every
+#                   PRREVIEW_WATCH_INTERVAL seconds (180 by default), and in Rex
+#                   reports the PRs that need you as program status (OSC 7501),
+#                   so they show in the sidebar, Cmd+J and Cmd+K. enter opens the
+#                   PR's actions in the command palette, ctrl-o opens it in the
+#                   browser.
+#
+# Both list ~/.cache/prreview/prs.json, which prreview-sync.sh writes. A cache
+# older than five minutes is shown at once and refreshed in the background,
+# and fzf's --listen socket swaps in the new list when the refresh finishes. A
+# refresh made elsewhere, such as by the Rex PR picker, shows up the same way.
+#
+# In both: ctrl-f cycles the filters, ctrl-r refreshes now. The filter in use
+# is kept for next time.
+emulate -L zsh
+setopt pipe_fail
+zmodload zsh/datetime zsh/stat
+
+dir=${0:A:h}
+cache=$HOME/.cache/prreview
+mode=pick
+case $1 in
+  ""|pick) ;;
+  watch) mode=watch ;;
+  -h|--help|help) sed -n '2,19p' $0 | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) print -u2 "usage: prreview [watch]"; exit 2 ;;
+esac
+
+widths=(${=PRREVIEW_WIDTHS:-16 35 10 18 60})
+interval=${PRREVIEW_WATCH_INTERVAL:-180}
+max_age=300
+mkdir -p $cache
+
+run=$(mktemp -d "${TMPDIR:-/tmp}/prreview.XXXXXX") || exit 1
+sock=$run/fzf.sock kick=$run/kick filter=$run/filter emitted=$run/status
+poller=
+
+cleanup() {
+  [[ -n $poller ]] && kill $poller 2>/dev/null
+  [[ -s $filter ]] && command cp $filter $cache/last_filter 2>/dev/null
+  rm -rf $run
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+idx=$(command cat $cache/last_filter 2>/dev/null)
+[[ $idx == [0-6] ]] || idx=0
+print -r -- $idx > $filter
+
+if [[ $mode == watch ]]; then
+  keys="enter: actions ctrl-o: browser ctrl-f: cycle ctrl-r: refresh"
+elif [[ -n $REX_BLOCK ]]; then
+  keys="enter: open ctrl-a: actions ctrl-f: cycle ctrl-r: refresh"
+else
+  keys="enter: open ctrl-f: cycle ctrl-r: refresh"
+fi
+
+# Commands fzf runs through sh, quoted for it.
+render="sh ${(q)dir}/prreview-render.sh ${(q)cache} $widths"
+header="sh ${(q)dir}/prreview-filter-header.sh ${(q)filter} ${(q)cache} $widths ${(q)keys}"
+
+# The cache's modification time, or 0 when there is none.
+cache_mtime() {
+  local -a st
+  zstat -A st +mtime $cache/prs.json 2>/dev/null && print -r -- $st[1] || print 0
+}
+
+# post ACTION: send an fzf action through its socket, waiting up to 5 s for
+# fzf to open it.
+post() {
+  local i
+  for i in {1..50}; do
+    if [[ -S $sock ]]; then
+      curl -s --unix-socket $sock -X POST http://localhost -d "$1" >/dev/null && return 0
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+# Bring the PRs tab's status records up to date with the cache.
+report() {
+  [[ $mode == watch && -n $REX_BLOCK ]] || return 0
+  sh $dir/prreview-status.sh $cache $emitted > /dev/tty 2>/dev/null
+}
+
+# Swap the cache's current contents into fzf and the status records.
+show() {
+  post "reload-sync($render)+transform-header($header)"
+  report
+}
+
+sync_now() {
+  sh $dir/prreview-sync.sh --wait $cache 2> $run/sync.err &
+  local job=$!
+  sleep 0.3
+  post "transform-header($header)"
+  if wait $job; then
+    rm -f $cache/sync.err
+  else
+    command cp $run/sync.err $cache/sync.err
+  fi
+  post "transform-header($header)"
+}
+
+poll() {
+  local seen last now
+  seen=$(cache_mtime)
+  last=$seen
+  report
+  if (( seen == 0 || EPOCHSECONDS - seen >= max_age )); then : > $kick; fi
+  while true; do
+    now=$EPOCHSECONDS
+    if [[ -e $kick ]] || { [[ $mode == watch ]] && (( now - last >= interval )); }; then
+      rm -f $kick
+      sync_now
+      last=$EPOCHSECONDS
+    fi
+    now=$(cache_mtime)
+    if (( now != seen )); then
+      seen=$now
+      show
+    fi
+    sleep 1
+  done
+}
+
+fzf_args=(
+  --ansi --exact --no-sort
+  --delimiter=$'\t' --with-nth=1
+  --header="$(sh $dir/prreview-filter-header.sh $filter $cache $widths $keys)"
+  --query="$(sh $dir/prreview-filter-query.sh $idx)"
+  --info-command="sh ${(q)dir}/prreview-info.sh ${(q)cache}"
+  --listen=$sock
+  --bind "ctrl-r:execute-silent(: > ${(q)kick})+transform-header($header)"
+  --bind "ctrl-f:transform-query(sh ${(q)dir}/prreview-filter-cycle.sh ${(q)filter})+transform-header($header)"
+)
+if [[ $mode == watch ]]; then
+  fzf_args+=(
+    --bind "enter:execute-silent(rex do pr_inbox url={2} >/dev/null 2>&1 &)"
+    --bind "ctrl-o:execute-silent(rex open {2})"
+    --bind "esc:clear-query"
+  )
+elif [[ -n $REX_BLOCK ]]; then
+  fzf_args+=(
+    --bind "enter:become(rex open {2})"
+    --bind "ctrl-a:become(rex do pr_inbox url={2})"
+  )
+else
+  fzf_args+=(--bind "enter:become(open {2})")
+fi
+
+poll >/dev/null 2>&1 &
+poller=$!
+
+sh $dir/prreview-render.sh $cache $widths | FZF_DEFAULT_OPTS= fzf $fzf_args

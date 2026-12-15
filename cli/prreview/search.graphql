@@ -1,0 +1,28 @@
+query($q: String!, $first: Int = 25, $endCursor: String) {
+  search(query: $q, type: ISSUE, first: $first, after: $endCursor) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number
+        title
+        url
+        isDraft
+        updatedAt
+        author { login }
+        repository { nameWithOwner name }
+        headRefName
+        isCrossRepository
+        baseRefName
+        baseRefOid
+        baseRef { target { oid } }
+        reviewDecision
+        mergeable
+        commits(last: 1) {
+          nodes { commit { committedDate statusCheckRollup { state } } }
+        }
+        reviewThreads(first: 50) { nodes { isResolved } }
+        latestReviews(first: 30) { nodes { author { login } state submittedAt } }
+      }
+    }
+  }
+}
