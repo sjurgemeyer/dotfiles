@@ -41,7 +41,9 @@ if [[ $(fzf --help 2>&1) != *SOCKET_PATH* ]]; then
   exit 1
 fi
 
-widths=(${=PRREVIEW_WIDTHS:-16 35 10 18 60})
+# "auto" sizes the repo column to the longest repo name and gives the title
+# column the width the other columns leave.
+widths=(${=PRREVIEW_WIDTHS:-16 auto 10 18 auto})
 interval=${PRREVIEW_WATCH_INTERVAL:-180}
 max_age=300
 mkdir -p $cache
@@ -147,6 +149,9 @@ fzf_args=(
   --query="$(sh $dir/prreview-filter-query.sh $idx)"
   --info-command="sh ${(q)dir}/prreview-info.sh ${(q)cache}"
   --listen=$sock
+  # fzf loads the list itself, so the render sees the window's width.
+  --bind "start:reload-sync($render)+transform-header($header)"
+  --bind "resize:reload-sync($render)+transform-header($header)"
   --bind "ctrl-r:execute-silent(: > ${(q)kick})+transform-header($header)"
   --bind "ctrl-f:transform-query(sh ${(q)dir}/prreview-filter-cycle.sh ${(q)filter})+transform-header($header)"
 )
@@ -168,4 +173,4 @@ fi
 poll >/dev/null 2>&1 &
 poller=$!
 
-sh $dir/prreview-render.sh $cache $widths | FZF_DEFAULT_OPTS= fzf $fzf_args
+FZF_DEFAULT_OPTS= fzf $fzf_args </dev/null
