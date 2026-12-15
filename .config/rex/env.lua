@@ -15,6 +15,22 @@ function M.zsh_terminal(argv, opts)
   return options
 end
 
+-- Like zsh_terminal, but a program that fails (any status but 0 or 130, which
+-- is Ctrl+C) leaves its pane open with the status and its output on screen
+-- until a key is pressed, so a pane that would otherwise close at once shows
+-- why it failed.
+function M.zsh_terminal_held(argv, opts)
+  local script = '"$@"; rc=$?; '
+    .. 'if (( rc != 0 && rc != 130 )); then '
+    .. 'print -P "\n%F{red}${1:t} exited with status $rc%f"; '
+    .. 'read -sk1 "?Press any key to close"; fi; exit $rc'
+  local command = { "/bin/zsh", "-lic", script, "zsh" }
+  for _, arg in ipairs(argv) do command[#command + 1] = arg end
+  local options = { shell = "none", command = command }
+  for k, v in pairs(opts or {}) do options[k] = v end
+  return options
+end
+
 -- The PATH an interactive login zsh sets up, read on first use.
 local user_path
 function M.user_path()

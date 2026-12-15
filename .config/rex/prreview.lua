@@ -167,7 +167,7 @@ local function claude_tab(pr, dir)
     window_label = "review: PR#" .. pr.number,
     layout = rex.layout.block{
       flavor  = SHELL,
-      options = env.zsh_terminal({ "with-secrets", "claude", "/code-review " .. pr.number },
+      options = env.zsh_terminal_held({ "with-secrets", "claude", "/code-review " .. pr.number },
                                  { cwd = dir }),
     },
   }
@@ -197,7 +197,7 @@ local function view(pr)
     layout = rex.layout.block{
       flavor  = SHELL,
       -- less without -F, so a short PR doesn't close the pane at once.
-      options = env.zsh_terminal({ "env", "GH_PAGER=less", "LESS=-R",
+      options = env.zsh_terminal_held({ "env", "GH_PAGER=less", "LESS=-R",
                                    "gh", "pr", "view", pr.url, "--comments" }),
     },
   }
@@ -282,7 +282,7 @@ rex.action{
     if tab == nil then
       local layout = rex.layout.block{
         flavor  = SHELL,
-        options = env.zsh_terminal({ DIR .. "/prreview", "watch" }),
+        options = env.zsh_terminal_held({ DIR .. "/prreview", "watch" }),
       }
       if session then
         local w, err = rex.session.new_window{ session_id = session, window_label = TAB_LABEL, layout = layout }
