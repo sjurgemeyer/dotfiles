@@ -110,10 +110,14 @@ rex.bind("shift+cmd+o", "open_link")
 --   2. errored and not yet looked at, oldest first
 --   3. done with a turn and not yet looked at, most recent first
 -- Pressing it on one of those panes moves on to the next, wrapping around.
--- When nothing needs you, it goes through every pane with a status instead:
--- working ones first, then the rest, each most recently updated first.
+-- When nothing needs you, or only the pane you're on does, it goes through
+-- every pane with a status instead: working ones first, then the rest, each
+-- most recently updated first. A blocked record from an app in INBOXES lasts
+-- until you act on it outside Rex, so like an error it counts only until you
+-- look at the pane, and again once it changes.
 local TERMINAL  = "com.superlogical.terminal"
 local ATTENTION = { blocked = 1, error = 2, done = 3 }
+local INBOXES   = { prreview = true }
 
 -- Seconds since 1970 (UTC) for an ISO 8601 time such as
 -- 2026-12-12T14:04:45.906821-06:00 or 2026-12-12T20:04:45Z, whole seconds only.
@@ -182,7 +186,7 @@ local function agent_panes()
         for _, rec in ipairs(status and status.records or {}) do
           local at = epoch(rec.updated_at) or 0
           local r = ATTENTION[rec.state]
-          if r and r ~= ATTENTION.blocked then
+          if r and (r ~= ATTENTION.blocked or INBOXES[rec.app]) then
             local saw = seen[b.block_id]
             if saw and saw >= at then r = nil end
           end
@@ -234,7 +238,8 @@ rex.action{
   run      = function(ctx)
     local attention, others = agent_panes()
     local target
-    if #attention > 0 then
+    local only_here = #attention == 1 and attention[1].block_id == ctx.block_id
+    if #attention > 0 and not only_here then
       local i = index_of(attention, ctx.block_id)
       target = attention[i and i % #attention + 1 or 1]
       last_fallback = nil

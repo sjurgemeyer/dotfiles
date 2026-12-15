@@ -248,6 +248,11 @@ Where it differs from the plan above:
   `/code-review <number>` when the repo is a wtm container. For a plain clone
   or a fork PR, it opens Claude in a new tab in the clone with the prompt
   already submitted.
+- **Cmd+J and the PRs tab.** Review requests are blocked records, which Cmd+J
+  normally counts as needing you until they clear. For prreview's records it
+  counts them only until you look at the tab, and again when one changes, and
+  Cmd+J moves on to other panes when the only one needing you is the one
+  you're on.
 - **Not built:** the OSC 7577 resume record (it needs the terminal's signed
   token handshake; Cmd+P Shift+P reopens the tab instead), the Cmd+J tweak
   that opens the picker on the PRs tab, and escalating old review requests.
