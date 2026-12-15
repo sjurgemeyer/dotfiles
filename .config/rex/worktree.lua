@@ -206,12 +206,79 @@ local function worktree_sessions(container, worktrees)
   return found
 end
 
--- Switch the app to a session, at the given pane when there is one.
-local function go_to(target)
+-- Switch the app to a session, at the given window or pane when there is one.
+-- From a key or the palette the app that ran the action switches. From
+-- `rex do`, which has no app of its own, every connected app is asked to, which
+-- needs Remote Control (Settings > General). Without it the apps stay where they
+-- are, and the session's window or pane is still made the active one.
+local function go_to(ctx, target)
   if target.block_id then
     rex.call("session.focus_block", { session_id = target.session_id, block_id = target.block_id })
+  elseif target.window_id then
+    rex.call("session.focus_window", { session_id = target.session_id, window_id = target.window_id })
   end
-  rex.client.queue("session.select", { session_id = target.session_id, window_id = target.window_id })
+  local args = { session_id = target.session_id, window_id = target.window_id }
+  if ctx.origin ~= "cli" and ctx.origin ~= "api" then
+    rex.client.queue("session.select", args)
+    return
+  end
+  local list = rex.call("client.list")
+  for _, c in ipairs(list and list.clients or {}) do
+    if c.info and c.info.kind == "app" then
+      rex.call("client.perform", { client_id = c.client_id, action = "session.select", args = args })
+    end
+  end
+end
+
+-- Forget recorded sessions that no longer exist.
+local function prune(state)
+  local live = live_sessions()
+  for id in pairs(state.sessions) do
+    if not live[id] then state.sessions[id] = nil end
+  end
+end
+
+-- Switch to the session for worktree `name` of `container`, opening one when
+-- there is none. A new session runs `wt <name>` in `dir`, followed by
+-- opts.wt_args (extra words for wt, already quoted for the shell), and is
+-- labelled opts.label, or `name`. Either way the session is recorded as the
+-- worktree's, so Cmd+T in it opens in the worktree. `sessions` is
+-- worktree_sessions' result when the caller already has it.
+local function open_worktree(ctx, dir, container, name, opts, sessions)
+  opts = opts or {}
+  local state = load_state()
+  prune(state)
+  sessions = sessions or worktree_sessions(container, list_worktrees(container))
+
+  local existing = sessions[name]
+  if existing then
+    if not state.sessions[existing.session_id] then
+      state.sessions[existing.session_id] = { dir = dir, container = container, name = name }
+    end
+    save_state(state)
+    go_to(ctx, existing)
+    return existing
+  end
+
+  local input = "wt " .. name
+  if opts.wt_args then input = input .. " " .. opts.wt_args end
+  local created, err = rex.call("session.create", {
+    label = opts.label or name,
+    initial_windows = { {
+      window_label = "wt " .. name,
+      layout = rex.layout.block{
+        flavor  = SHELL,
+        options = { cwd = dir, initial_input = input .. "\r" },
+      },
+    } },
+  })
+  if not created then error(err, 0) end
+
+  state.sessions[created.session_id] = { dir = dir, container = container, name = name }
+  save_state(state)
+  local target = { session_id = created.session_id, window_id = created.initial_windows[1].window_id }
+  go_to(ctx, target)
+  return target
 end
 
 -- Ask for the session and worktree name: an existing worktree from the list, or
@@ -246,54 +313,21 @@ rex.action{
   run      = function(ctx)
     local dir, container = choose_folder()
     if not dir then return end
-    local state = load_state()
-    local live = live_sessions()
-    for id in pairs(state.sessions) do
-      if not live[id] then state.sessions[id] = nil end
-    end
-    save_state(state)
 
     local worktrees = list_worktrees(container)
     local sessions = worktree_sessions(container, worktrees)
     local name = choose_name(container, worktrees, sessions)
     if not name then return end
 
+    local state = load_state()
     local recent = { dir }
     for _, p in ipairs(state.recent) do
       if p ~= dir and #recent < RECENT_MAX then recent[#recent + 1] = p end
     end
     state.recent = recent
-
-    -- A worktree that already has a session is opened there. The session is
-    -- recorded as the worktree's, so Cmd+T in it opens in the worktree.
-    local existing = sessions[name]
-    if existing then
-      if not state.sessions[existing.session_id] then
-        state.sessions[existing.session_id] = { dir = dir, container = container, name = name }
-      end
-      save_state(state)
-      go_to(existing)
-      return
-    end
-
-    local created, err = rex.call("session.create", {
-      label = name,
-      initial_windows = { {
-        window_label = "wt " .. name,
-        layout = rex.layout.block{
-          flavor  = SHELL,
-          options = { cwd = dir, initial_input = "wt " .. name .. "\r" },
-        },
-      } },
-    })
-    if not created then error(err, 0) end
-
-    state.sessions[created.session_id] = { dir = dir, container = container, name = name }
     save_state(state)
-    rex.client.queue("session.select", {
-      session_id = created.session_id,
-      window_id  = created.initial_windows[1].window_id,
-    })
+
+    open_worktree(ctx, dir, container, name, nil, sessions)
   end,
 }
 
@@ -318,3 +352,8 @@ rex.action{
 
 rex.bind("cmd+o>w", "worktree_session")
 rex.bind("cmd+t", "new_tab")
+
+return {
+  open    = open_worktree,
+  go_to   = go_to,
+}

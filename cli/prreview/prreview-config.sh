@@ -18,6 +18,13 @@ PRREVIEW_GITHUB_USER="${default_user}"
 # auto-discover via \`gh api user/subscriptions\` (everything you're watching).
 PRREVIEW_REPOS=""
 
+# Whether to list every open PR in those repos, as well as the PRs that
+# involve you (review requested, authored, commented, mentioned), which are
+# always listed. Each scan query keeps its PRREVIEW_SCAN_LIMIT most recently
+# updated PRs.
+PRREVIEW_SCAN=true
+PRREVIEW_SCAN_LIMIT=50
+
 # Which status icons to show in the STATUS column.
 PRREVIEW_SHOW_BUILD=true
 PRREVIEW_SHOW_APPROVAL=true
@@ -33,6 +40,8 @@ fi
 # Defaults if the config file omits a setting.
 PRREVIEW_GITHUB_USER=""
 PRREVIEW_REPOS=""
+PRREVIEW_SCAN=true
+PRREVIEW_SCAN_LIMIT=50
 PRREVIEW_SHOW_BUILD=true
 PRREVIEW_SHOW_APPROVAL=true
 PRREVIEW_SHOW_UPTODATE=true

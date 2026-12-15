@@ -21,6 +21,9 @@
 #                      the three-pane "Code" tab (nvim / claude / terminal).
 #                      --model <m> and --permission-mode <p> are passed through
 #                      to the claude pane; permission-mode defaults to "auto".
+#   wt <name> ... --prompt <text>
+#                      In Rex, also prefill claude's input box, unsubmitted,
+#                      with <text>.
 #   wt build <ticket> [base] [--model <m>] [--permission-mode <p>]
 #                      `wt <ticket>`, plus: nvim opens the ticket's plan (the
 #                      first match for plans/<ticket>* in the worktree, else in
@@ -613,13 +616,14 @@ _wt_find_plan() {
 
 # Land in the current worktree and open its Code tab. With a ticket in $3, nvim
 # opens that ticket's plan and claude's input box is prefilled with a request to
-# implement it. $4 is the worktree `wt` was run from, for the plan lookup.
+# implement it. $4 is the worktree `wt` was run from, for the plan lookup. $5,
+# if set, is text to prefill claude's input box with instead.
 _wt_land() {
-  local model="$1" permmode="$2" ticket="$3" origin="$4" plan="" prompt=""
+  local model="$1" permmode="$2" ticket="$3" origin="$4" plan="" prompt="$5"
   _wt_activate
   if [ -n "$ticket" ]; then
     if plan=$(_wt_find_plan "$ticket" "$origin"); then
-      prompt="Implement the plan at $plan"
+      [ -n "$prompt" ] || prompt="Implement the plan at $plan"
     else
       printf 'wt: no plan matching plans/%s* found\n' "$ticket" >&2
     fi
@@ -629,17 +633,20 @@ _wt_land() {
 
 # Navigate to (creating/checking out as needed) a worktree.
 # Usage: _wt_go <name> [base] [--model <model>] [--permission-mode <mode>]
-#               [--plan <ticket>]
+#               [--plan <ticket>] [--prompt <text>]
 # (flags may appear anywhere)
 _wt_go() {
   local name="" base="" model="" permmode="" container target reply found rc
-  local base_explicit=0 cur_branch prompt_base offer_main_fallback ticket="" origin
+  local base_explicit=0 cur_branch prompt_base offer_main_fallback ticket="" origin prompt=""
   origin=$(git rev-parse --show-toplevel 2>/dev/null)
   while [ $# -gt 0 ]; do
     case "$1" in
       --plan)
         if [ $# -lt 2 ]; then printf 'wt: --plan requires a ticket\n' >&2; return 1; fi
         ticket="$2"; shift 2 ;;
+      --prompt)
+        if [ $# -lt 2 ]; then printf 'wt: --prompt requires text\n' >&2; return 1; fi
+        prompt="$2"; shift 2 ;;
       --model)
         if [ $# -lt 2 ]; then printf 'wt: --model requires a value\n' >&2; return 1; fi
         model="$2"; shift 2 ;;
@@ -665,7 +672,7 @@ _wt_go() {
   rc=$?
   if [ "$rc" -eq 0 ]; then
     cd "$found" || return 1
-    _wt_land "$model" "$permmode" "$ticket" "$origin"
+    _wt_land "$model" "$permmode" "$ticket" "$origin" "$prompt"
     return 0
   elif [ "$rc" -eq 2 ]; then
     return 1   # ambiguous — message already printed
@@ -727,7 +734,7 @@ _wt_go() {
   fi
 
   cd "$target" || return 1
-  _wt_land "$model" "$permmode" "$ticket" "$origin"
+  _wt_land "$model" "$permmode" "$ticket" "$origin" "$prompt"
 }
 
 # Check for a PR on the current branch and reflect it in the current Rex or kitty
@@ -858,6 +865,9 @@ wt — git worktree helper (wraps wtm)
                      opens the Code tab (Rex or kitty). --model <m> and
                      --permission-mode <p> pass through to the claude pane;
                      permission-mode defaults to "auto".
+  wt <name> ... --prompt <text>
+                     In Rex, also prefill claude's input box, unsubmitted,
+                     with <text>.
   wt build <ticket> [base] [--model <m>] [--permission-mode <p>]
                      Same as `wt <ticket>`, but (in Rex) nvim opens the plan
                      at plans/<ticket>* and claude's input box is prefilled,

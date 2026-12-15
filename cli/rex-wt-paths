@@ -13,6 +13,13 @@
 #                                  isn't inside one.
 #   rex-wt-paths worktrees CONT    CONT's worktrees as "dir<TAB>branch", dir
 #                                  relative to CONT, most recent commit first.
+#   rex-wt-paths repo OWNER/NAME   A local clone of the GitHub repo OWNER/NAME,
+#                                  as "path<TAB>wtm" for a wtm container or
+#                                  "path<TAB>clone" for a plain clone, a wtm
+#                                  container first. Looks in the recently picked
+#                                  folders and the git repos under ~/projects,
+#                                  matching on the origin remote. Fails if there
+#                                  is none.
 
 emulate -L zsh
 setopt pipe_fail
@@ -79,8 +86,32 @@ case $1 in
       done | sort -t $'\t' -k1,1nr | cut -f2-
     ;;
 
+  repo)
+    want=${2:l}
+    [[ -n $want ]] || exit 2
+    clone=
+    {
+      [[ -r $state ]] && jq -r '.recent[]? // empty' "$state" 2>/dev/null |
+        while IFS= read -r p; do print -r -- "$p/.bare"; print -r -- "$p/.git"; done
+      fd -H -d 3 -t d '^\.(bare|git)$' "$HOME/projects" 2>/dev/null
+    } | sed 's:/*$::' |
+      while IFS= read -r gitdir; do
+        [[ -d $gitdir ]] || continue
+        url=$(git --git-dir="$gitdir" remote get-url origin 2>/dev/null) || continue
+        slug=${${${url%.git}#*github.com[:/]}:l}
+        [[ $slug == $want ]] || continue
+        if [[ $(git --git-dir="$gitdir" config --get core.bare 2>/dev/null) == true ]]; then
+          print -r -- "${gitdir:h}"$'\t'wtm
+          exit 0
+        fi
+        [[ -n $clone ]] || clone=${gitdir:h}
+      done
+    [[ -n $clone ]] || exit 1
+    print -r -- "$clone"$'\t'clone
+    ;;
+
   *)
-    print -u2 "usage: rex-wt-paths list [PINNED...] | subdirs DIR | container DIR | worktrees CONTAINER"
+    print -u2 "usage: rex-wt-paths list [PINNED...] | subdirs DIR | container DIR | worktrees CONTAINER | repo OWNER/NAME"
     exit 2
     ;;
 esac

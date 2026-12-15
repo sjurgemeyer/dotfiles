@@ -51,6 +51,10 @@ local env  = require("env")
 -- Cmd+T tabs that open in the session's worktree.
 require("worktree")
 
+-- PRs that need you: a picker on Cmd+O P and a PRs tab on Cmd+O Shift+P whose
+-- status shows in the sidebar, Cmd+J and Cmd+K.
+require("prreview")
+
 -- Open Claude in a new tab. `target` is a name from claude_dirs or a path;
 -- a leading ~ is expanded.
 local claude_dirs = {
