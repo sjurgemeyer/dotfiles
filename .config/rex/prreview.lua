@@ -1,15 +1,16 @@
 -- PRs in Rex, from prreview's cache (cli/prreview).
 --
--- pr_inbox (Cmd+O P) lists the open PRs in ~/.cache/prreview/prs.json, the
+-- pr_inbox (Cmd+P P) lists the open PRs in ~/.cache/prreview/prs.json, the
 -- ones that need you first, then asks what to do with the one you pick: open
 -- it in the browser, review it in a worktree session, review it with Claude,
 -- read it in a floating pane, or copy its URL or branch. A cache older than
 -- five minutes is listed as it is and refreshed in the background. Its
 -- arguments let it run without asking: url picks the PR, action picks what to
--- do, and scope ("mine" or "review") narrows the list. The PRs tab runs it with
--- url when you press enter on a PR.
+-- do, and scope narrows the list: "mine" (Cmd+P M), "others" (Cmd+P O),
+-- "drafts" (Cmd+P D), "approved" (Cmd+P A) or "review". The PRs tab runs it
+-- with url when you press enter on a PR.
 --
--- pr_dashboard (Cmd+O Shift+P) switches to the PRs tab, which runs
+-- pr_dashboard (Cmd+P Shift+P) switches to the PRs tab, which runs
 -- `prreview watch` in a session labelled prs, and opens it when it isn't
 -- running. The tab reports the PRs that need you as program status, so they
 -- show in the sidebar, Cmd+J and Cmd+K.
@@ -27,14 +28,30 @@ local TAB_LABEL = "PRs"
 local SESSION   = "prs"
 
 -- What each bucket shows in the list, most urgent first. Picker rows can't be
--- colored, so a colored dot marks each one, as in Cmd+K.
+-- colored, so a colored dot marks each one, as in Cmd+K. The palette has a
+-- fixed width, so the labels stay short to leave room for the PR title.
 local BUCKETS = {
-  review  = { rank = 1, detail = "🔴 review requested" },
-  fix     = { rank = 2, detail = "🟠 needs a fix" },
-  ready   = { rank = 3, detail = "🔵 ready to merge" },
+  review  = { rank = 1, detail = "🔴 review" },
+  fix     = { rank = 2, detail = "🟠 fix" },
+  ready   = { rank = 3, detail = "🔵 ready" },
   waiting = { rank = 4, detail = "⚪ waiting" },
   fyi     = { rank = 5 },
 }
+
+-- Short status marks for a PR's second line, the most actionable first.
+local function status_marks(pr)
+  local marks = {}
+  local function add(s) marks[#marks + 1] = s end
+  if pr.build == "FAILURE" then add("✗ build")
+  elseif pr.build == "PENDING" then add("⏳ build")
+  elseif pr.build == "SUCCESS" then add("✓ build") end
+  if pr.review_decision == "CHANGES_REQUESTED" then add("✋ changes")
+  elseif pr.approved then add("👍 approved") end
+  if (pr.unresolved or 0) > 0 then add("💬 " .. pr.unresolved) end
+  if pr.conflicts then add("⚠ conflicts")
+  elseif pr.behind then add("↓ behind") end
+  return marks
+end
 
 local function read_file(path)
   local f = io.open(path, "r")
@@ -94,12 +111,21 @@ local function rank(pr)
   return r
 end
 
+-- The lists pr_inbox can show: a title, and which PRs belong. They match the
+-- CLI's Ctrl+F filters, so "mine" and "others" leave drafts out.
+local SCOPES = {
+  all      = { title = "Open PRs",          keep = function() return true end },
+  mine     = { title = "My PRs",            keep = function(pr) return pr.mine and not pr.draft end },
+  others   = { title = "Others' PRs",       keep = function(pr) return not pr.mine and not pr.draft end },
+  drafts   = { title = "My Drafts",         keep = function(pr) return pr.mine and pr.draft end },
+  approved = { title = "My Approved PRs",   keep = function(pr) return pr.mine and pr.approved and not pr.draft end },
+  review   = { title = "PRs to Review",     keep = function(pr) return pr.review_requested end },
+}
+
 local function pr_items(prs, scope)
   local list = {}
   for _, pr in ipairs(prs) do
-    if (scope ~= "mine" or pr.mine) and (scope ~= "review" or pr.review_requested) then
-      list[#list + 1] = pr
-    end
+    if scope.keep(pr) then list[#list + 1] = pr end
   end
   table.sort(list, function(a, b)
     local ra, rb = rank(a), rank(b)
@@ -110,16 +136,17 @@ local function pr_items(prs, scope)
   local items = {}
   for i, pr in ipairs(list) do
     if i > 2000 then break end
-    local parts = { pr.repo_name, pr.author }
+    local parts = { pr.repo_name .. "#" .. pr.number }
+    if not pr.mine then parts[#parts + 1] = pr.author end
     parts[#parts + 1] = ago(pr.updated_at)
+    for _, mark in ipairs(status_marks(pr)) do parts[#parts + 1] = mark end
     local detail = (BUCKETS[pr.bucket] or {}).detail
     if pr.draft then detail = "📝 draft" end
     items[#items + 1] = {
       id       = pr.url,
-      title    = "PR#" .. pr.number .. " " .. pr.title,
+      title    = pr.title,
       subtitle = table.concat(parts, " · "),
       detail   = detail,
-      icon     = "branch",
     }
   end
   return items
@@ -233,10 +260,12 @@ rex.action{
 
     local url = args.url
     if url == nil then
-      local items = pr_items(prs, args.scope)
-      local title = #prs == 0 and "No PRs cached yet, refreshing" or "Open PRs"
-      if args.scope == "mine" then title = "My PRs"
-      elseif args.scope == "review" then title = "PRs to review" end
+      local scope = SCOPES[args.scope or "all"]
+      if scope == nil then error("pr_inbox: unknown scope " .. args.scope, 0) end
+      local items = pr_items(prs, scope)
+      local title = scope.title
+      if #prs == 0 then title = "No PRs cached yet, refreshing"
+      elseif #items == 0 then title = scope.title .. ": none" end
       url = rex.ui.pick{ title = title, placeholder = "Filter by title, repo or author", items = items }
       if url == nil then return end
     end
@@ -301,5 +330,9 @@ rex.action{
   end,
 }
 
-rex.bind("cmd+o>p", "pr_inbox")
-rex.bind("cmd+o>shift+p", "pr_dashboard")
+rex.bind("cmd+p>p", "pr_inbox")
+rex.bind("cmd+p>m", "pr_inbox", { scope = "mine" })
+rex.bind("cmd+p>o", "pr_inbox", { scope = "others" })
+rex.bind("cmd+p>d", "pr_inbox", { scope = "drafts" })
+rex.bind("cmd+p>a", "pr_inbox", { scope = "approved" })
+rex.bind("cmd+p>shift+p", "pr_dashboard")
