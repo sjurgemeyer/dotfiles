@@ -31,6 +31,16 @@ case $1 in
   *) print -u2 "usage: prreview [watch]"; exit 2 ;;
 esac
 
+for tool in fzf gh jq curl; do
+  (( $+commands[$tool] )) || { print -u2 "prreview: $tool isn't on PATH"; exit 1 }
+done
+# The list is reloaded through fzf's --listen on a Unix socket, which only
+# newer fzf versions offer.
+if [[ $(fzf --help 2>&1) != *SOCKET_PATH* ]]; then
+  print -u2 "prreview: fzf $(fzf --version | cut -d' ' -f1) can't listen on a Unix socket; upgrade it (brew upgrade fzf)"
+  exit 1
+fi
+
 widths=(${=PRREVIEW_WIDTHS:-16 35 10 18 60})
 interval=${PRREVIEW_WATCH_INTERVAL:-180}
 max_age=300
