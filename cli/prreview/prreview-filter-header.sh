@@ -1,15 +1,17 @@
 #!/bin/sh
 # Prints the prreview fzf header reflecting the currently active filter, the
 # key help and when the list was last updated ("Refreshing…" while a sync runs).
-# Usage: prreview-filter-header.sh <state-file> <cache-dir> <w-updated> <w-repo> <w-status> <w-submitter> <w-title> [key-help]
+# Usage: prreview-filter-header.sh <state-file> <cache-dir> <w-updated> [w-repo|auto] <w-status> <w-submitter> [w-title|auto] [key-help]
 state_file="$1"
 cache_dir="$2"
 w_updated="${3:-16}"
-w_repo="${4:-35}"
+w_repo="$4"
 w_status="${5:-8}"
 w_submitter="${6:-18}"
-w_title="${7:-60}"
 keys="${8:-enter: open ctrl-f: cycle ctrl-r: refresh}"
+. "$HOME/projects/dotfiles/cli/prreview/prreview-config.sh"
+w_repo=$(prreview_repo_width "$cache_dir" "$w_repo")
+w_title=$(prreview_title_width "$w_updated" "$w_repo" "$w_status" "$w_submitter" "$7")
 idx=$(cat "$state_file" 2>/dev/null || echo 0)
 case "$idx" in
   1) name="My PRs" ;;

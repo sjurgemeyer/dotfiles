@@ -50,3 +50,27 @@ PRREVIEW_JIRA_URL=""
 
 # shellcheck disable=SC1090
 . "$PRREVIEW_CONF_FILE"
+
+# The REPO column's width: $2 when it's a number, otherwise the longest repo
+# name in the cache $1, at most 35.
+prreview_repo_width() {
+  case "$2" in ''|*[!0-9]*) ;; *) echo "$2"; return ;; esac
+  w=$(jq '[.[].repo_name | length] | max // 4' "$1/prs.json" 2>/dev/null)
+  case "$w" in ''|*[!0-9]*) w=20 ;; esac
+  [ "$w" -lt 4 ] && w=4
+  [ "$w" -gt 35 ] && w=35
+  echo "$w"
+}
+
+# The DESCRIPTION column's width: $5 when it's a number, otherwise what the
+# window leaves after the other four columns ($1-$4), the two-space gaps
+# between them, and fzf's pointer and scrollbar. fzf sets FZF_COLUMNS for the
+# commands it runs.
+prreview_title_width() {
+  case "$5" in ''|*[!0-9]*) ;; *) echo "$5"; return ;; esac
+  cols="${FZF_COLUMNS:-$(tput cols 2>/dev/null)}"
+  case "$cols" in ''|*[!0-9]*) cols=120 ;; esac
+  w=$((cols - $1 - $2 - $3 - $4 - 11))
+  [ "$w" -lt 20 ] && w=20
+  echo "$w"
+}
